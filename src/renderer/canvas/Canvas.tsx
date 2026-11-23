@@ -1,4 +1,5 @@
 import { observedBindingPatch, verifyObservedBinding } from '@shared/agent-binding'
+import { stationSnap } from '../lib/stationSnap'
 import { markLocalOnSshCanvas } from '../lib/localOnSshCanvas'
 import { useDevPortScanner } from './useDevPortScanner'
 import { withCodexNoDaemon } from '@shared/agents/codex-daemon'
@@ -30,6 +31,7 @@ import {
   PanOnScrollMode,
   ReactFlow,
   SelectionMode,
+  ViewportPortal,
   useEdgesState,
   useNodesState,
   useReactFlow,
@@ -55,7 +57,7 @@ import {
   isSessionReady,
   subscribeSessionReady
 } from '../nodes/TerminalNode'
-import { solveFitPadding } from './fit-view'
+import { lockedFitViewport, solveFitFrame, solveFitPadding } from './fit-view'
 import { FloatingEdge } from './FloatingEdge'
 import {
   MacWheelGestureRouter,
@@ -712,6 +714,7 @@ import {
 } from '../lib/edgeModel'
 import { triggerEdges } from '../lib/triggerCard'
 import {
+  clearTerminalSpot,
   emptySpotCenter,
   freeSpot,
   placeBelowSource,
@@ -891,6 +894,8 @@ import {
   agentLaunchOverride,
   claudeLaunchCommand,
   toggleCollapsed,
+  stackDirectStations,
+  stationStackOwners,
   endMaximizeOnUserGeometry,
   movedGestureEnds,
   alignNodes,
@@ -1884,12 +1889,12 @@ export function Canvas() {
     useSettings((s) => s.settings.glassBlurWhileMoving)
   )
   const onCanvasMoveStart = useCallback((_event: unknown, vp: Viewport) => {
-    viewportRef.current = vp
+    viewportRef.current = constrainCanvasPan(vp, viewportRef.current, canvasLockMode)
     if (movingClearRef.current) clearTimeout(movingClearRef.current)
     movingClearRef.current = null
     if (keepBlurWhileMovingRef.current) return
     flowWrapRef.current?.classList.add('canvas-moving')
-  }, [])
+  }, [canvasLockMode])
   const onCanvasMoveEnd = useCallback(() => {
     if (movingClearRef.current) clearTimeout(movingClearRef.current)
     movingClearRef.current = setTimeout(() => {
@@ -1981,6 +1986,7 @@ export function Canvas() {
   // shape, so hiding the minimap or fitting a narrow column reclaims that space instead of paying
   // a fixed toll for panels the content never reaches.
   const fitAll = useCallback(() => {
+    if (canvasLockMode !== 'none') return
     const wrap = flowWrapRef.current
     // Keep-alive ghosts are invisible stand-ins parked at the origin — framing them would drag
     // every fit toward 0,0. Excluded from BOTH halves: the padding solve's bounds and fitView's
@@ -1996,7 +2002,27 @@ export function Canvas() {
       // Empty canvas: fall back to the bare call (its no-op), never an empty fit set (origin jump).
       ...(fitNodes.length ? { nodes: fitNodes.map((n) => ({ id: n.id })) } : {})
     })
-  }, [fitView, getNodes, getNodesBounds])
+  }, [fitView, getNodes, getNodesBounds, canvasLockMode])
+
+  const explicitFitRef = useRef<Viewport | null>(null)
+  const fitFromDock = useCallback(async () => {
+    if (canvasLockMode === 'none') return fitAll()
+    const wrap = flowWrapRef.current
+    const visible = getNodes().filter(n => !n.hidden && !n.data?.ghost)
+    if (!wrap || !visible.length) return
+    const bounds = getNodesBounds(visible)
+    if (bounds.width <= 0 || bounds.height <= 0) return
+    const frame = solveFitFrame(wrap, bounds.width, bounds.height)
+    if (!frame) return
+    const target = lockedFitViewport(canvasLockMode, bounds, frame, getViewport())
+    // Only this exact destination can pass the lock. An animation would introduce intermediate scales.
+    explicitFitRef.current = target
+    try {
+      await setViewport(target)
+    } finally {
+      if (explicitFitRef.current === target) explicitFitRef.current = null
+    }
+  }, [canvasLockMode, fitAll, getNodes, getNodesBounds, getViewport, setViewport])
 
   /**
    * Back to 100%, keeping whatever is in the middle of the screen in the middle.
@@ -2013,6 +2039,7 @@ export function Canvas() {
    */
   const zoomToScale = useCallback(
     (target: number) => {
+      if (canvasLockMode !== 'none') return
       const wrap = flowWrapRef.current
       const current = getViewport()
       const next = viewportAtZoom(current, {
@@ -2022,7 +2049,7 @@ export function Canvas() {
       if (next === current) return
       void setViewport(next, { duration: 200 })
     },
-    [getViewport, setViewport]
+    [getViewport, setViewport, canvasLockMode]
   )
 
   const zoomTo100 = useCallback(() => zoomToScale(1), [zoomToScale])
@@ -4934,7 +4961,14 @@ export function Canvas() {
       : undefined
     const wheelLimiter = new WheelZoomBurstLimiter()
     const onWheel = (e: WheelEvent) => {
-      if (canvasLocked) return
+      if (canvasLockMode !== 'none') {
+        // A pinch arrives as ctrl+wheel. Do not let the pan handler reinterpret it as a scroll.
+        if (e.ctrlKey || e.metaKey) {
+          e.preventDefault()
+          e.stopPropagation()
+        }
+        return
+      }
       const plainWheel = !e.ctrlKey && !e.metaKey
       if (plainWheel) {
         // The ancestor walk is the expensive part of this handler at ~120 Hz, so it is memoized
@@ -4973,11 +5007,9 @@ export function Canvas() {
       wrap.removeEventListener('wheel', onWheel, { capture: true })
       offGesture?.()
     }
-  }, [getViewport, setViewport, wheelZoom, wheelZoomSpeed, trackpadRouting, canvasLocked])
+  }, [getViewport, setViewport, wheelZoom, wheelZoomSpeed, trackpadRouting, canvasLockMode])
 
-  // ⌘+middle-drag (Ctrl off-mac) pans the camera even while the canvas lock is on, and over any
-  // node — the explicit "move the map" gesture (issue #1130; lib/modifierPan). Not gated on
-  // `canvasLocked` on purpose: getting past the lock is the point.
+  // Modifier-drag can start over a node, but obeys the same camera lock.
   useEffect(() => {
     const wrap = flowWrapRef.current
     if (wrap === null) return
@@ -4986,7 +5018,7 @@ export function Canvas() {
 
   // Node/connection edge auto-pan bypasses pointer callbacks. Keep its allowed axis working too.
   useEffect(() => {
-    if (canvasLockMode !== 'horizontal' && canvasLockMode !== 'vertical') return
+    if (canvasLockMode === 'none') return
     const original = rfStore.getState().panBy
     const panBy: typeof original = delta => original(constrainPanDelta(delta, canvasLockMode))
     rfStore.setState({ panBy })
@@ -5015,7 +5047,7 @@ export function Canvas() {
     const wrap = flowWrapRef.current
     if (!wrap) return
     const onDoubleClick = (e: MouseEvent) => {
-      if (canvasLocked) return
+      if (canvasLockMode !== 'none') return
       if (!(e.target as HTMLElement | null)?.classList.contains('react-flow__pane')) return
       const { x, y, zoom } = getViewport()
       if (Math.abs(zoom - PANE_OVERVIEW_ZOOM) < 1e-3) return
@@ -5030,7 +5062,7 @@ export function Canvas() {
     }
     wrap.addEventListener('dblclick', onDoubleClick)
     return () => wrap.removeEventListener('dblclick', onDoubleClick)
-  }, [getViewport, setViewport, canvasLocked])
+  }, [getViewport, setViewport, canvasLockMode])
 
   /** Flow-space point at the center of the visible canvas (for dock-added nodes). */
   const viewCenter = useCallback(() => {
@@ -5222,6 +5254,42 @@ export function Canvas() {
     [groupAtPoint, parentInto]
   )
 
+  const stationGuideRef = useRef<SVGPathElement>(null)
+  const dragStationSnap = (node: Node, bypass: boolean, count: number) => {
+    // The grid and grouped/multi-node movements already own their coordinates.
+    if (bypass || count !== 1 || node.type !== 'terminal' || node.parentId || settings.snapToGrid) return
+    const box = (n: Node) => ({ ...n.position, w: n.measured?.width ?? n.width ?? 0, h: n.measured?.height ?? n.height ?? 0 })
+    const neighbors = nodesRef.current.filter(n => n.type === 'terminal' && !n.hidden && !n.parentId && n.id !== node.id)
+    return stationSnap(box(node), neighbors.map(box), getZoom())
+  }
+
+  const manualTerminalRef = useRef<{ id: string; project: string } | null>(null)
+  useEffect(() => {
+    const pending = manualTerminalRef.current
+    if (!pending) return
+    manualTerminalRef.current = null
+    if (pending.project !== useProjects.getState().activeProjectId) return
+    const node = nodes.find(n => n.id === pending.id)
+    const wrap = flowWrapRef.current
+    if (!node || !wrap || isGlobalKanbanOpen() || isKanbanOpen(pending.project)) return
+    const rect = nodeFitRect(node as FocusableNode, nodes as FocusableNode[])
+    if (rect && canvasLockMode === 'none') {
+      const box = wrap.getBoundingClientRect()
+      const insets = measureMaximizeInsets(box)
+      const camera = getViewport()
+      const x = rect.x * camera.zoom + camera.x
+      const y = rect.y * camera.zoom + camera.y
+      const rescale = useSettings.getState().settings.focusZoomToNode
+      if ((rescale && camera.zoom < 0.9) || x < insets.left || y < (insets.top ?? 0) ||
+        x + rect.width * camera.zoom > box.width - insets.right ||
+        y + rect.height * camera.zoom > box.height - (insets.bottom ?? 0)) {
+        const viewport = viewportForNodeFocus(node, rect, box, rescale ? undefined : camera.zoom)
+        if (viewport) void setViewport(viewport, { duration: 180 })
+      }
+    }
+    useTerminalFocus.getState().request(node.id)
+  }, [nodes, getViewport, setViewport, canvasLockMode])
+
   const addTerminal = useCallback(
     (
       center?: { x: number; y: number },
@@ -5260,10 +5328,22 @@ export function Canvas() {
       // a path from this machine into `remoteCwd`. With no override this is byte-identical to
       // passing `project?.ssh` straight through.
       const ssh = nodeSshFor(project?.ssh, cwdOverride)
-      setNodes((ns) => {
-        const made = createTerminalNode(ns.length, cwd, center ?? emptyNodePos(), initialCommand, ssh)
-        const node = title ? { ...made, data: { ...made.data, title } } : made
-        return [...ns, groupId ? parentInto(node, groupId) : node]
+      const made = createTerminalNode(nodesRef.current.length, cwd, center ?? emptyNodePos(), initialCommand, ssh)
+      const node = title ? { ...made, data: { ...made.data, title } } : made
+      manualTerminalRef.current = { id: node.id, project: targetProjectId }
+      setNodes(ns => {
+        let placed = node
+        if (groupId) placed = parentInto(node, groupId)
+        else {
+          // Root frames already enclose their children. Use the pending state so two fast
+          // opens cannot both reserve the same spot before React commits the first one.
+          const boxes = ns.filter(n => !n.parentId && !n.hidden).map(n => ({
+            ...n.position, w: n.measured?.width ?? n.width ?? 0, h: n.measured?.height ?? n.height ?? 0
+          }))
+          const position = clearTerminalSpot(boxes, { ...node.position, w: node.width!, h: node.height! }, snapGridNow())
+          placed = { ...node, position }
+        }
+        return [...ns.map(n => n.selected ? { ...n, selected: false } : n), { ...placed, selected: true }]
       })
       markDirty()
     },
@@ -9561,13 +9641,14 @@ export function Canvas() {
       }
       const project = useProjects.getState().getProject(projectId)
       const viewport = project?.layoutViewports?.[layout.id] ?? layoutFramingViewport(layout.nodes)
-      void setViewport(viewport, { duration: 300 })
+      const allowed = constrainCanvasPan(viewport, getViewport(), canvasLockMode)
+      if (canvasLockMode !== 'all') void setViewport(allowed, { duration: 300 })
       // Machine-local, so this rewrites the index entry and not the shared project file: the next
       // restore on THIS machine lands on the camera the user is looking at now.
-      useProjects.getState().recordLayoutViewport(projectId, layout.id, viewport)
+      useProjects.getState().recordLayoutViewport(projectId, layout.id, allowed)
       setNotice({ kind: 'info', text: restoreSummary(layout.name, result) })
     },
-    [setNodes, markDirty, setViewport]
+    [setNodes, markDirty, setViewport, getViewport, canvasLockMode]
   )
 
   /**
@@ -9682,11 +9763,12 @@ export function Canvas() {
       const box = wrap.getBoundingClientRect()
       // `focusZoomToNode` off: keep the zoom the user settled on and only pan — the node still
       // lands in the middle, only the rescale is dropped.
-      const keepZoom = useSettings.getState().settings.focusZoomToNode ? undefined : getZoom()
+      if (canvasLockMode === 'all') return
+      const keepZoom = canvasLockMode === 'none' && useSettings.getState().settings.focusZoomToNode ? undefined : getZoom()
       const viewport = viewportForNodeFocus(node, rect, box, keepZoom)
       if (viewport) void setViewport(viewport, { duration: 300 })
     },
-    [setViewport, getInternalNode, getZoom]
+    [setViewport, getInternalNode, getZoom, canvasLockMode]
   )
 
   const goToNode = useCallback(
@@ -9812,9 +9894,9 @@ export function Canvas() {
 
   const onNodeDoubleClick = useCallback(
     (_e: React.MouseEvent, node: Node) => {
-      if (useSettings.getState().settings.doubleClickFocus) goToNode(node)
+      if (canvasLockMode === 'none' && useSettings.getState().settings.doubleClickFocus) goToNode(node)
     },
-    [goToNode]
+    [goToNode, canvasLockMode]
   )
 
   // ---- project (tab) actions ----
@@ -11610,8 +11692,8 @@ export function Canvas() {
   const gestureSettleRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const onMove = useCallback(
     (_e: unknown, vp: Viewport) => {
-      if (_e) {
-        const constrained = constrainCanvasPan(vp, viewportRef.current, canvasLockMode)
+      if (canvasLockMode !== 'none') {
+        const constrained = constrainCanvasPan(vp, viewportRef.current, canvasLockMode, explicitFitRef.current)
         if (constrained !== vp) {
           // Sync both d3's gesture origin and React Flow's camera in this event, before paint.
           // A camera-only correction would drift on the next packet; an async setViewport
@@ -11772,6 +11854,21 @@ export function Canvas() {
   useEffect(() => {
     useTeamStations.getState().set(teamStations)
   }, [teamStations])
+  const stationOwners = useMemo(() => stationStackOwners(nodes, controlEdges), [nodes, controlEdges])
+  const arrangeFromDock = (button: HTMLButtonElement) => {
+    const arrange = (id: string) => {
+      const edges = lineageEdges()
+      setNodes(ns => stackDirectStations(ns, id, edges))
+      markDirty()
+    }
+    const selected = stationOwners.filter(n => n.selected)
+    const owner = selected.length === 1 ? selected[0] : stationOwners.length === 1 ? stationOwners[0] : undefined
+    if (owner) return arrange(owner.id)
+    const box = button.getBoundingClientRect()
+    setMenu({ x: box.right, y: box.top, items: stationOwners.map(n => ({
+      label: n.data.title, onClick: () => arrange(n.id)
+    })) })
+  }
   const globalKanbanLive = useMemo(
     () => activeProjectId ? { projectId: activeProjectId, sessions: kanbanSessions, teams: teamStations } : null,
     [activeProjectId, kanbanSessions, teamStations]
@@ -19739,7 +19836,16 @@ export function Canvas() {
           onMoveStart={onCanvasMoveStart}
           onMoveEnd={onCanvasMoveEnd}
           onNodeDragStart={() => (draggingRef.current = true)}
-          onNodeDragStop={() => {
+          onNodeDrag={(_event, node, dragged) => {
+            const snap = dragStationSnap(node, 'altKey' in _event && _event.altKey, dragged.length)
+            stationGuideRef.current?.setAttribute('d', snap?.guide ?? '')
+          }}
+          onNodeDragStop={(event, node, dragged) => {
+            stationGuideRef.current?.removeAttribute('d')
+            const snap = dragStationSnap(node, 'altKey' in event && event.altKey, dragged.length)
+            if (snap?.guide && (snap.x !== node.position.x || snap.y !== node.position.y)) {
+              setNodes(ns => ns.map(n => n.id === node.id ? { ...n, position: { x: snap.x, y: snap.y } } : n))
+            }
             draggingRef.current = false
             // Send the final position now instead of waiting for the throttle's trailing timer.
             publisherRef.current?.flush()
@@ -19807,6 +19913,11 @@ export function Canvas() {
           // edit anyway). Spread, so every other tab passes nothing new to React Flow.
           {...(hostedReadOnly ? HOSTED_READ_ONLY_FLOW : {})}
         >
+          <ViewportPortal>
+            <svg aria-hidden="true" width="1" height="1" style={{ position: 'absolute', overflow: 'visible', pointerEvents: 'none' }}>
+              <path ref={stationGuideRef} fill="none" stroke="currentColor" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
+            </svg>
+          </ViewportPortal>
           {showCanvasDots(settings.canvasDots) && (
           <Background
             variant={BackgroundVariant.Dots}
@@ -19902,7 +20013,9 @@ export function Canvas() {
               onNewFile={() => void newProjectFile()}
               onAddWorktree={() => openWorktreeDialog(null)}
               onSave={persist}
-              onFitView={fitAll}
+              onArrangeStations={arrangeFromDock}
+              canArrangeStations={!hostedReadOnly && stationOwners.length > 0}
+              onFitView={fitFromDock}
               onSaveLayout={() => void saveCanvasLayout()}
               onRestoreLayout={restoreCanvasLayout}
               onUpdateLayout={updateCanvasLayout}

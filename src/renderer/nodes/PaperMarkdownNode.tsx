@@ -1,3 +1,4 @@
+import { useMidnightStudy } from '../terminal/midnight-study'
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Handle, NodeResizer, Position, useReactFlow, type NodeProps } from '@xyflow/react'
 import type { EditorView } from '@codemirror/view'
@@ -43,8 +44,12 @@ export function PaperMarkdownNode({ id, data, selected }: NodeProps<CanvasNode>)
   const theme = useSettings(s => s.settings.terminalTheme)
   const size = useSettings(s => s.settings.fontSize)
   const spacing = useSettings(s => s.settings.terminalLineHeight)
+  const lightSource = useSettings(s => s.settings.terminalPaperLightSource)
+  const lamp = useSettings(s => s.settings.terminalPaperLamp)
   const paperMargins = useSettings(s => s.settings.terminalPaperMargins === true)
   const paperTheme = isPaperTheme(theme) ? theme : 'paper-ink'
+  const paperRef = useRef<HTMLDivElement>(null)
+  useMidnightStudy(paperRef, paperTheme, lightSource, lamp)
   const palette = resolveTerminalTheme(paperTheme).theme
   const baseSize = normalizeTerminalFontSize(size) ?? 15
   const fontSize = effectiveTerminalFontSize(baseSize, data.markdownFontSize)
@@ -132,7 +137,7 @@ export function PaperMarkdownNode({ id, data, selected }: NodeProps<CanvasNode>)
     }
   }
   const style = {
-    ...paperLayoutStyle(paperTheme, fontSize, paperMargins),
+    ...paperLayoutStyle(paperTheme, fontSize, paperMargins, lamp),
     '--paper-md-font': BUNDLED_TERMINAL_FONT,
     '--paper-md-line-height': lineHeight,
     '--paper-md-ink': palette.foreground,
@@ -162,7 +167,7 @@ export function PaperMarkdownNode({ id, data, selected }: NodeProps<CanvasNode>)
         <MaximizeButton id={id} maximized={!!data.premaxRect} />
         <Tooltip label="Close"><button className="term-node__close" aria-label="Close" onClick={close}><IconClose /></button></Tooltip>
       </div>
-      <div className={`editor-node__body paper-markdown__paper${paperThemeClass(paperTheme)}`}>
+      <div ref={paperRef} className={`editor-node__body paper-markdown__paper${paperThemeClass(paperTheme, lightSource)}`}>
         {!doc.loaded ? <div className="paper-markdown__message" role="status">{data.fileMissing ? 'This file’s worktree was removed.' : doc.error || 'Loading…'}</div> : <>
             <div className="paper-markdown__write" hidden={reading}>
               <PaperMarkdownEditor key={`${filePath}:${data.sshFs ? activeProjectId : "local"}`} initialText={initialText.current} fileName={name}

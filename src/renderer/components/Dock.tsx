@@ -148,6 +148,8 @@ interface DockProps {
   onGoBack: () => void
   onGoForward: () => void
   onSave: () => void
+  onArrangeStations: (button: HTMLButtonElement) => void
+  canArrangeStations: boolean
   onFitView: () => void
   /** Saves the current arrangement under a name the user is asked for. */
   onSaveLayout: () => void
@@ -206,6 +208,8 @@ export function Dock({
   onGoForward,
   onSave,
   onFitView,
+  onArrangeStations,
+  canArrangeStations,
   onSaveLayout,
   onRestoreLayout,
   onUpdateLayout,
@@ -262,6 +266,7 @@ export function Dock({
   // The selector returns a STRING, so zustand's default equality keeps an unrelated settings
   // write from re-rendering the dock.
   const dictationShortcut = useSettings(() => dictationBinding())
+  const fitLabel = canvasLockMode === 'horizontal' ? '适配宽度' : canvasLockMode === 'vertical' ? '适配高度' : 'Fit view'
   const paperMargins = useSettings((s) => s.settings.terminalPaperMargins === true)
   const speechEngine = useSettings((s) => s.settings.speech.engine)
   const speechModel = useSettings((s) => s.settings.speech.model)
@@ -576,8 +581,16 @@ export function Dock({
             follow it in Canvas's rail body. */}
         {group !== 'create' && (
           <>
-        <Tooltip label="Fit view" placement={tip}>
-          <button className="dock-btn" aria-label="Fit view" onClick={onFitView}>
+        <Tooltip label="整理直属工位" placement={tip}>
+          <button className="dock-btn" aria-label="整理直属工位" disabled={!canArrangeStations}
+            onClick={e => onArrangeStations(e.currentTarget)}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+              <path d="M4 3v16h4M4 7h4" /><rect x="9" y="4" width="12" height="6" rx="1.5" /><rect x="9" y="16" width="12" height="6" rx="1.5" />
+            </svg>
+          </button>
+        </Tooltip>
+        <Tooltip label={fitLabel} placement={tip}>
+          <button className="dock-btn" aria-label={fitLabel} onClick={onFitView}>
             <FrameIcon />
           </button>
         </Tooltip>
@@ -596,7 +609,7 @@ export function Dock({
         </Tooltip>
         {group !== 'compact' && (<>
         <Tooltip label="Zoom out" placement={tip}>
-          <button className="dock-btn" aria-label="Zoom out" onClick={onZoomOut}>
+          <button className="dock-btn" aria-label="Zoom out" disabled={canvasLockMode !== 'none'} onClick={onZoomOut}>
             <MinusIcon />
           </button>
         </Tooltip>
@@ -623,7 +636,7 @@ export function Dock({
           <Tooltip label="Zoom presets" placement={tip}>
             <button
               className={`dock-zoom${zoomMenuOpen ? ' active' : ''}`}
-              aria-label="Zoom presets"
+              aria-label="Zoom presets" disabled={canvasLockMode !== 'none'}
               aria-haspopup="menu"
               aria-expanded={zoomMenuOpen}
               onClick={() => {
@@ -637,7 +650,7 @@ export function Dock({
           </Tooltip>
         </div>
         <Tooltip label="Zoom in" placement={tip}>
-          <button className="dock-btn" aria-label="Zoom in" onClick={onZoomIn}>
+          <button className="dock-btn" aria-label="Zoom in" disabled={canvasLockMode !== 'none'} onClick={onZoomIn}>
             <PlusSmallIcon />
           </button>
         </Tooltip>
@@ -665,7 +678,7 @@ export function Dock({
 
         {(['horizontal', 'vertical'] as const).map((axis) => (
           <Tooltip key={axis}
-            label={axis === 'horizontal' ? 'Lock left/right pan; allow up/down' : 'Lock up/down pan; allow left/right'}
+            label={axis === 'horizontal' ? 'Lock zoom and left/right pan; allow up/down' : 'Lock zoom and up/down pan; allow left/right'}
             placement={tip}>
             <button
               className={`dock-btn canvas-lock-btn${canvasLockMode === axis ? ' locked' : ''}`}

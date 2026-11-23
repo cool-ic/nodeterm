@@ -63,9 +63,10 @@ describe('wiring', () => {
     // No wait rope is minted with the opener's id shape anywhere on the canvas.
     expect(canvas).not.toContain('ropeEdge(`ctrl-${dep}-')
   })
-  it("the node header reads its OWN team from the store, never the whole status map", () => {
+  it('keeps passive meters and the label row out of the terminal chrome', () => {
     const node = read('../nodes/TerminalNode.tsx')
-    expect(node).toContain('useTeamStations((s) => s.byNode.get(id))')
-    expect(node).toMatch(/<TeamProgressChip stations=\{team\} onTravel=\{travelToStation\}/)
+    for (const removed of ['useTeamStations(', '<TeamProgressChip', '<ContextMeter', 'term-node__status--busy', '<NodeLabels']) {
+      expect(node).not.toContain(removed)
+    }
   })
 })

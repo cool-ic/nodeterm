@@ -1,3 +1,4 @@
+import { useMidnightStudy } from '../../terminal/midnight-study'
 import { useFontReadyVisual } from '../../terminal/useFontReadyVisual'
 import { paperLayoutStyle } from '../../terminal/paper-layout'
 import { useContextEnsure } from '../../terminal/useContextEnsure'
@@ -238,6 +239,7 @@ export function ModalTerminal({
   const { visual, fontsReady } = useFontReadyVisual(useXtermVisualSettings(owningProjectId(), spawn.terminalFontSize))
   // MIRROR TerminalNode: the xterm is BUILT from the effective appearance, not the bare globals.
   const paperMargins = isPaperTheme(visual.terminalTheme) && visual.terminalPaperMargins === true
+  useMidnightStudy(hostRef, visual.terminalTheme, visual.terminalPaperLightSource, visual.terminalPaperLamp)
   const paperMarginsRef = useRef(paperMargins)
   const visualRef = useRef(visual)
   visualRef.current = visual
@@ -847,7 +849,7 @@ export function ModalTerminal({
           onClose={onCloseSearch}
         />
       )}
-      <div ref={hostRef} style={paperLayoutStyle(visual.terminalTheme, visual.fontSize, visual.terminalPaperMargins)} className={`kanban-modal__term${paperThemeClass(visual.terminalTheme)}`} {...{ [FONT_ZOOM_NODE_ATTR]: nodeId }} />
+      <div ref={hostRef} style={paperLayoutStyle(visual.terminalTheme, visual.fontSize, visual.terminalPaperMargins, visual.terminalPaperLamp)} className={`kanban-modal__term${paperThemeClass(visual.terminalTheme, visual.terminalPaperLightSource)}`} {...{ [FONT_ZOOM_NODE_ATTR]: nodeId }} />
       {linkMenu && (
         <ContextMenu
           x={linkMenu.x}

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { lockedFitViewport } from './fit-view'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   FIT_VIEW_GAP,
@@ -272,5 +273,20 @@ describe('T235: the clusters are gone and the rails sit on their old row', () =>
 
   it('a collapsed canvas measures zero obstacles and the fit takes the whole pane', () => {
     expect(largestFreeRect(PANE, [], FLEET_W, FLEET_H)).toEqual(PANE)
+  })
+})
+
+describe('locked fit button', () => {
+  const frame = { left: 50, top: 30, right: 650, bottom: 330 }
+  const current = { x: 100, y: 20, zoom: 1 }
+  const bounds = { x: 100, y: -100, width: 400, height: 500 }
+  it('fits width even when the content is tall; preserves vertical reading position', () => {
+    expect(lockedFitViewport('horizontal', bounds, frame, current)).toEqual({ x: -100, y: -60, zoom: 1.5 })
+  })
+  it('fits height and preserves horizontal reading position', () => {
+    expect(lockedFitViewport('vertical', bounds, frame, current)).toEqual({ x: 200, y: 90, zoom: 0.6 })
+  })
+  it('fits both axes with full lock', () => {
+    expect(lockedFitViewport('all', bounds, frame, current)).toEqual({ x: 170, y: 90, zoom: 0.6 })
   })
 })

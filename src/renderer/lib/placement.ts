@@ -16,6 +16,28 @@ export interface Box {
   h: number
 }
 
+/** Keep a manual terminal near its requested position even when the visible canvas is full. */
+export function clearTerminalSpot(boxes: Box[], rect: Box, grid: number): { x: number; y: number } {
+  const pad = Math.max(20, grid)
+  const clear = (p: { x: number; y: number }) => boxes.every(b =>
+    p.x + rect.w <= b.x || p.y + rect.h <= b.y || p.x >= b.x + b.w || p.y >= b.y + b.h)
+  if (clear(rect)) return { x: rect.x, y: rect.y }
+  const candidates = boxes.flatMap(b => [
+    { x: b.x + b.w + pad, y: b.y }, { x: b.x, y: b.y + b.h + pad },
+    { x: b.x - rect.w - pad, y: b.y }, { x: b.x, y: b.y - rect.h - pad }
+  ])
+  candidates.sort((a, b) => Math.hypot(a.x - rect.x, a.y - rect.y) - Math.hypot(b.x - rect.x, b.y - rect.y))
+  for (const p of candidates) {
+    if (grid > 0) {
+      p.x = Math.round(p.x / grid) * grid
+      p.y = Math.round(p.y / grid) * grid
+    }
+    if (clear(p)) return p
+  }
+  // The right edge of the rightmost box (plus pad) always yields a clear candidate.
+  return { x: boxes.reduce((x, b) => Math.max(x, b.x + b.w + pad), rect.x), y: rect.y }
+}
+
 /** How far a bounded placement steps down-right off a node whose top-left it would share (#1140):
  *  enough to leave that node's header row showing above the new one. */
 export const CASCADE_STEP = 32

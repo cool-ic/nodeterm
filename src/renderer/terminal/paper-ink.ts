@@ -1,3 +1,5 @@
+import { installPreeditInk } from './preedit-ink'
+import { attachCarriageLight } from './carriage-light'
 import { VisibleInkChanges, inkSignature, type InkChange } from './paper-ink-tracker'
 import { installPaperDimReadability } from './paper-dim'
 import type { IBufferCell, ITerminalAddon, ITheme, Terminal } from '@xterm/xterm'
@@ -86,7 +88,7 @@ export class PaperInkAddon implements ITerminalAddon {
   activate(term: Terminal): void {
     const screen = term.element?.querySelector<HTMLElement>('.xterm-screen')
     if (!screen || !term.textarea) return
-    this.cleanups.push(installPaperDimReadability(term))
+    this.cleanups.push(installPaperDimReadability(term), attachCarriageLight(term), installPreeditInk(term))
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = 1
     canvas.className = 'terminal-paper-ink'

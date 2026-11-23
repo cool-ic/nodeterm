@@ -1,3 +1,4 @@
+import { useMidnightStudy } from '../terminal/midnight-study'
 import { useFontReadyVisual } from '../terminal/useFontReadyVisual'
 import { withPaperBackgroundShader, installPaperBackgroundMaterial } from '../terminal/paper-background-material'
 import { paperLayoutStyle } from '../terminal/paper-layout'
@@ -250,9 +251,6 @@ import {
 import { canvasOwnsMarkdownChord } from '../lib/markdownChord'
 import { carryDraftToChat, carryDraftToTerminal } from '../lib/chatDraftCarry'
 import { IconChevronDown, IconChevronRight, IconClose, IconGrid, IconMoveTo, IconPlay, IconReload, IconSearch, IconSparkle } from '../components/icons'
-import { NodeLabels } from '../components/kanban/NodeLabels'
-import { MdViewHintButton } from '../components/MdViewHintButton'
-import { mdViewHint } from '../lib/mdViewHint'
 import { transcriptSessionFor } from '../lib/transcriptSession'
 import { Tooltip } from '../components/Tooltip'
 import { useTerminalSearch } from '../terminal/useTerminalSearch'
@@ -260,7 +258,6 @@ import { useCopyFeedback } from '../terminal/useCopyFeedback'
 import { pasteWithImageReceipt } from '../terminal/image-paste-confirm'
 import { usePasteReceipt } from '../terminal/usePasteReceipt'
 import { createBoardPauseSlot } from '../terminal/board-render-pause'
-import { ContextMeter } from '../components/ContextMeter'
 import { RemoteControlButton } from '../components/RemoteControlButton'
 import { isZoomModifierHeld } from '../lib/zoomModifier'
 import { HoverGuard } from './HoverGuard'
@@ -313,9 +310,7 @@ import { agentLaunchOverride, toggleCollapsed, type CanvasNode } from '../state/
 import { NodeColorSwatches } from '../components/NodeColorSwatches'
 import { AccountChip, useAccountChip } from '../components/AccountChip'
 import { IssueRefChip } from '../components/IssueRefChip'
-import { TeamProgressChip } from '../components/TeamProgressChip'
 import { PortsChip } from '../components/PortsChip'
-import { useTeamStations } from '../state/teamStations'
 import { sessionNameRepeatsTitle } from '../lib/cardRedundancy'
 import { effectiveAccountId } from '../lib/accountChip'
 import {
@@ -323,7 +318,6 @@ import {
   canRecur,
   canSubagent,
   canContextLink,
-  hasUsage,
   canChat,
   canResume,
   canRename,
@@ -349,7 +343,6 @@ import {
 } from '@shared/ssh'
 import {
   chipFor,
-  commandTooltip,
   effectiveBindings,
   terminalChordBubbles,
   terminalShortcutPolicy
@@ -357,7 +350,6 @@ import {
 import { matchesShortcut } from '@shared/shortcut'
 import { hintLabel, isWindowsPlatform, isMacPlatform } from '@shared/platform-utils'
 import { ColumnPill } from '../components/kanban/ColumnPill'
-import { AgentMascot } from './AgentMascot'
 import { MaximizeButton } from './MaximizeButton'
 import { NodeIconView } from '../components/NodeIcon'
 import { nodeIconDialog } from '../components/NodeIconPicker'
@@ -370,12 +362,6 @@ import { waitForSshRemote } from '../lib/sshRemoteWait'
 
 /** Which physical modifier the registry's abstract `Cmd` resolves to for the find-bar chord. */
 const isMac = isMacPlatform()
-
-/** A station was picked from the header's team ring: frame it — Canvas's `focusNodeById`, the same
- *  path the Omni board's "Open on canvas" takes (it also handles a node in another project). */
-function travelToStation(nodeId: string): void {
-  window.dispatchEvent(new CustomEvent('nodeterm:focus-node', { detail: { nodeId } }))
-}
 
 /** T216: the one place a launch refusal becomes a delivery record — the gate that refused (and,
  *  for line-too-long, the byte count) rides along rather than being dropped. `cancelled`/
@@ -1479,6 +1465,7 @@ export function TerminalNode({
   // button are absent from `isHidden`'s inventory and stay put whatever the list says.
   const hiddenHeaderButtons = useSettings((s) => s.settings.hiddenHeaderButtons)
   const bodyRef = useRef<HTMLDivElement>(null)
+  useMidnightStudy(bodyRef, visual.terminalTheme, visual.terminalPaperLightSource, visual.terminalPaperLamp)
   const middleClickPaste = useSettings((st) => st.settings.terminalMiddleClickPaste)
   // Chromium pastes the X PRIMARY selection into xterm's hidden textarea on middle click — a path
   // this app never built and the user could not switch off (issue #84). Its own effect, keyed on
@@ -1848,7 +1835,6 @@ export function TerminalNode({
   const showStatus = !!agentId && hasHooks(agentId) // status badge + session-title capture
   const showLoop = !!agentId && canRecur(agentId) // /loop · /schedule · /cron chrome
   const contextLinkCapable = !!agentId && canContextLink(agentId) // context-link tip wording only; handles render on all terminals
-  const showUsage = !!agentId && hasUsage(agentId) // per-node context-window meter
   const showChat = !!agentId && canChat(agentId) // Cmd+M opens a chat panel instead of markdown
   // Claude Remote Control toggle (header, right of the context meter). Not on a relay tab: the
   // on/off signal is this machine's transcript tail, which never sees a guest core's session.
@@ -1984,9 +1970,6 @@ export function TerminalNode({
     agentStatusStore,
     data.ssh ? sshHostKey(data.ssh as SshConnection) : undefined
   )
-  // This node's team (the stations it opened), published by Canvas from the live ropes. The store
-  // keeps each unchanged team's array identity, so this re-renders only when THIS team changes.
-  const team = useTeamStations((s) => s.byNode.get(id))
   const accountForReads = effectiveAccountId(data.accountId, observedAccount, claudeAccounts)
   /** Mirror for the session-name poll, whose effect must not restart when a late hook event
    *  finally reveals the account (see its comment). */
@@ -6213,7 +6196,6 @@ export function TerminalNode({
   // Whatever the markdown toggle is bound to; '' when the user unbound it, in which case the
   // markdown view's hint names the action instead of promising a chord that never fires.
   const mdChip = chipFor('node.toggleMarkdown')
-  const mdHint = mdViewHint({ chip: mdChip, open: mdMode, chatAvailable, hidden: hiddenHeaderButtons })
 
   // The experimental shared glyph renderer paints text on a canvas BELOW the nodes, so a glass
   // tint would sit on top of every glyph: glass stands down while a grid is mounted.
@@ -6385,9 +6367,6 @@ export function TerminalNode({
           }
           menuZIndex={60}
         />
-        {/* The stations this session opened, and how far along they are — the same ring its board
-            card and card modal draw (lib/teamProgress). A row travels to that station. */}
-        {team && <TeamProgressChip stations={team} onTravel={travelToStation} menuZIndex={60} statusStore={agentStatusStore} />}
         {/* The fallback, made visible. A Codex node that could not get a managed shared identity
             runs a perfectly good plain `codex` — but the user has to be able to SEE that it did,
             without reading a log, so the chip states it and its tooltip says why. Absent (and the
@@ -6422,7 +6401,6 @@ export function TerminalNode({
             SSH {(data.ssh as SshConnection).user}@{(data.ssh as SshConnection).host}
           </span>
         ) : null}
-        {showUsage && <ContextMeter sessionId={transcript.sessionId ?? null} fromLaunchId={transcript.fallback} nodeId={id} remote={!!remoteSession} agentId={agentId} />}
         {showRemoteControl && (
           <RemoteControlButton
             className="term-node__remote-control"
@@ -6435,12 +6413,6 @@ export function TerminalNode({
         )}
         {/* Who else is in this node. Subscribes to presence itself — see PresenceChips. */}
         <PresenceChips nodeId={id} />
-        {status?.state === 'working' && (
-          <span className="term-node__status term-node__status--busy" title={`${agentLabel} is working`}>
-            <AgentMascot agentId={agentId} />
-            RUNNING
-          </span>
-        )}
         {/* Eco: this node's CLI was exited to reclaim its RAM while nobody was looking. The tmux
             session, the pane and the scrollback are untouched — only the process is gone — and
             revealing the node resumes the conversation. Clickable because the automatic wake can
@@ -6740,22 +6712,6 @@ export function TerminalNode({
         />
       )}
 
-      {!collapsed && (
-        <NodeLabels
-          nodeId={id}
-          trailing={
-            mdHint && (
-              <MdViewHintButton
-                hint={mdHint}
-                tooltip={commandTooltip(mdMode ? 'Back to the terminal' : `Open ${mdHint.label.toLowerCase()}`, 'node.toggleMarkdown')}
-                // The same flip as the chord handler, draft carry included.
-                onToggle={toggleMdView}
-              />
-            )
-          }
-        />
-      )}
-
       {/* Run node: launch.json run controls over this terminal (see RunBar). Local
           sessions only — a relay tab's or an SSH node's terminal runs on another machine, whose
           checkouts and devices this one cannot see. */}
@@ -6774,8 +6730,8 @@ export function TerminalNode({
         onPasteCapture={onBodyPaste}
       >
         <div
-          className={`term-node__xterm nodrag nowheel${paperThemeClass(visual.terminalTheme)}${co.letterbox ? ' letterboxed' : ''}`}
-          style={paperLayoutStyle(visual.terminalTheme, visual.fontSize, visual.terminalPaperMargins)}
+          className={`term-node__xterm nodrag nowheel${paperThemeClass(visual.terminalTheme, visual.terminalPaperLightSource)}${co.letterbox ? ' letterboxed' : ''}`}
+          style={paperLayoutStyle(visual.terminalTheme, visual.fontSize, visual.terminalPaperMargins, visual.terminalPaperLamp)}
           ref={bodyRef}
           {...{ [FONT_ZOOM_NODE_ATTR]: id }}
         />

@@ -42,9 +42,10 @@ export function toggleCanvasLockMode(current: CanvasLockMode, requested: Exclude
   return current === requested ? 'none' : requested
 }
 
-/** Axis locks constrain pan only. Zoom anchors and deliberate navigation still work. */
-export function constrainCanvasPan<T extends { x: number; y: number; zoom: number }>(next: T, previous: T, mode: CanvasLockMode): T {
-  if (next.zoom !== previous.zoom) return next
+/** A zoom also moves its anchor. Reject that entire transform whenever the view is locked. */
+export function constrainCanvasPan<T extends { x: number; y: number; zoom: number }>(next: T, previous: T, mode: CanvasLockMode, explicitFit?: T | null): T {
+  if (mode === 'none' || (explicitFit && next.x === explicitFit.x && next.y === explicitFit.y && next.zoom === explicitFit.zoom)) return next
+  if (next.zoom !== previous.zoom || (mode === 'all' && (next.x !== previous.x || next.y !== previous.y))) return previous
   if (mode === 'horizontal' && next.x !== previous.x) return { ...next, x: previous.x }
   if (mode === 'vertical' && next.y !== previous.y) return { ...next, y: previous.y }
   return next
@@ -52,6 +53,7 @@ export function constrainCanvasPan<T extends { x: number; y: number; zoom: numbe
 
 /** Edge auto-pan (dragging nodes/connections) uses deltas instead of pointer-move callbacks. */
 export function constrainPanDelta<T extends { x: number; y: number }>(delta: T, mode: CanvasLockMode): T {
+  if (mode === 'all') return { ...delta, x: 0, y: 0 }
   return mode === 'horizontal' ? { ...delta, x: 0 } : mode === 'vertical' ? { ...delta, y: 0 } : delta
 }
 

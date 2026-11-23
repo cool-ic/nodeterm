@@ -119,12 +119,16 @@ export function toggleCollapsed(nodes: CanvasNode[], ids: Iterable<string>): Can
     const stored = n.data.expandedHeight as number | undefined
     const expandedHeight =
       (next ? live ?? stored : stored ?? live) ?? COLLAPSED_FALLBACK_HEIGHT[n.type ?? 'terminal'] ?? 300
+    const compactHeader = n.type === 'terminal' && n.data.expandedWidth !== undefined
+    const expandedWidth = compactHeader && next ? nodeW(n) : n.data.expandedWidth
+    const width = compactHeader ? (next ? STATION_HEADER_WIDTH : expandedWidth) : undefined
     const height = next ? COLLAPSED_HEIGHT : expandedHeight
     return {
       ...n,
       height,
-      style: { ...n.style, height },
-      data: { ...n.data, collapsed: next, expandedHeight }
+      ...(width ? { width, measured: undefined } : {}),
+      style: { ...n.style, ...(width ? { width } : {}), height },
+      data: { ...n.data, collapsed: next, expandedHeight, expandedWidth }
     }
   })
 }
@@ -154,6 +158,7 @@ export interface NodeData {
   /** Paper Markdown editing and reading share this persisted font size. */
   markdownFontSize?: number
   /** Expanded height to restore when un-collapsing (kept out of the persisted size). */
+  expandedWidth?: number
   expandedHeight?: number
   /**
    * Set while the node is maximized to the viewport (issue #399): the ROOT-space rect the
@@ -1645,6 +1650,61 @@ function openersOf(nodes: CanvasNode[], edges: readonly LineageEdge[]): Map<stri
   return openerByTarget(edges, (id) => recordedOpenerOf(byId.get(id)))
 }
 
+const STATION_HEADER_WIDTH = 520
+
+/** Supervisors with at least one station the stack command can move. */
+export function stationStackOwners(nodes: CanvasNode[], edges: readonly LineageEdge[]): CanvasNode[] {
+  const openers = openersOf(nodes, edges)
+  const byId = new Map(nodes.map(n => [n.id, n]))
+  const owners = new Set<string>()
+  for (const n of nodes) {
+    if (n.type !== 'terminal' || n.data.premaxRect) continue
+    const owner = byId.get(recordedOpenerOf(n) ?? openers.get(n.id) ?? '')
+    if (owner && owner.parentId === n.parentId) owners.add(owner.id)
+  }
+  return nodes.filter(n => owners.has(n.id))
+}
+
+/** Arrange direct terminal stations within their existing container, in their current reading order. */
+export function stackDirectStations(nodes: CanvasNode[], ownerId: string, edges: readonly LineageEdge[]): CanvasNode[] {
+  const owner = nodes.find(n => n.id === ownerId)
+  if (!owner) return nodes
+  const openers = openersOf(nodes, edges)
+  const siblings = nodes.filter(n => n.parentId === owner.parentId && n.id !== ownerId)
+  const stations = siblings.filter(n => n.type === 'terminal' && !n.data.premaxRect &&
+    (recordedOpenerOf(n) ?? openers.get(n.id)) === ownerId)
+    .sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x)
+  if (!stations.length) return nodes
+  const updated = new Map(stations.map(n => [n.id, n]))
+  const obstacles = siblings.filter(n => !updated.has(n.id)).sort((a, b) => a.position.y - b.position.y)
+  const x = owner.position.x
+  let y = owner.position.y + nodeH(owner) + 40
+  for (const station of stations) {
+    const compact = !!station.data.collapsed
+    const width = compact ? STATION_HEADER_WIDTH : nodeW(station)
+    const height = compact ? COLLAPSED_HEIGHT : nodeH(station)
+    for (const other of obstacles) {
+      if (other.position.x < x + width && other.position.x + nodeW(other) > x &&
+          other.position.y < y + height + 16 && other.position.y + nodeH(other) + 16 > y) {
+        y = other.position.y + nodeH(other) + 16
+      }
+    }
+    if (station.position.x !== x || station.position.y !== y || (compact && nodeW(station) !== width)) {
+      updated.set(station.id, {
+        ...station, position: { x, y },
+        ...(compact ? {
+          width, style: { ...station.style, width }, measured: undefined,
+          data: { ...station.data, expandedWidth: station.data.expandedWidth ?? nodeW(station) }
+        } : {})
+      })
+    }
+    y += height + 16
+  }
+  if (stations.every(n => updated.get(n.id) === n)) return nodes
+  const next = nodes.map(n => updated.get(n.id) ?? n)
+  return owner.parentId ? fitAncestorChain(next, owner.parentId) : next
+}
+
 /**
  * For every node INSIDE `containerId` (`null` = the top level), the direct member of that
  * container it belongs to, by id. A rope points at the NODE an agent opened, which is routinely a
@@ -2988,6 +3048,7 @@ export function nodeStatesToFlow(states: CanvasNodeState[]): CanvasNode[] {
         // rather than each one re-deciding. An unrecognized icon becomes no icon.
         icon: normalizeNodeIcon(n.icon),
         expandedHeight: n.size.height,
+        expandedWidth: Number.isFinite(n.expandedWidth) && (n.expandedWidth ?? 0) > 0 ? n.expandedWidth : undefined,
         premaxRect: n.premaxRect,
         shell: n.shell,
         cwd: n.cwd,
@@ -3085,6 +3146,7 @@ export function flowToNodeStates(nodes: CanvasNode[], retainInitialCommand = tru
         group: n.data.group,
         tags: n.data.tags,
         collapsed: n.data.collapsed,
+        ...(n.data.expandedWidth ? { expandedWidth: n.data.expandedWidth } : {}),
         hideFanout: n.data.hideFanout,
         // Closed is written as absent, so every node that never opened the view saves as before.
         mdMode: n.data.mdMode || undefined,

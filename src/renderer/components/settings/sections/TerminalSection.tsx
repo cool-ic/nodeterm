@@ -219,6 +219,18 @@ export function TerminalSection({ isActive }: { isActive: boolean }): React.JSX.
               </button>
             ))}
           </div>
+          <FieldRow label="光效类型 · Light source"
+            control={<Select aria-label="光效类型" value={settings.terminalPaperLightSource ?? 'auto'}
+              onChange={e => update({ terminalPaperLightSource: e.target.value as Settings['terminalPaperLightSource'] })}>
+              <option value="auto">跟随纸张</option>
+              <option value="carriage">字车灯 · Carriage</option>
+              <option value="desk-lamp">暖台灯 · Desk lamp</option>
+              <option value="moonlight">月光窗影 · Moonlight</option>
+            </Select>} />
+          <FieldRow label="Paper lamp"
+            description="Light across the sheet. Set to 0% for unlit paper."
+            control={<NumberField ariaLabel="Paper lamp intensity (%)" value={settings.terminalPaperLamp ?? 75} min={0} max={100} step={5}
+              onChange={(v) => update({ terminalPaperLamp: Math.max(0, Math.min(100, v)) })} />} />
           <FieldRow label="Typewriter sound"
             description="Soft mechanical feedback in the terminal you type in. Output, paste and shortcuts stay silent; input is never delayed."
             control={<Switch ariaLabel="Typewriter sound" checked={settings.terminalTypewriterSound} onChange={(v) => update({ terminalTypewriterSound: v })} />} />

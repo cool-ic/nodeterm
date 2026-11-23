@@ -16320,6 +16320,7 @@ button.pull-checks__name {
 }
 /* Opaque, fully lit paper beneath transparent xterm glyphs: no texture filter over ink. */
 .terminal-paper {
+  isolation: isolate;
   --paper-base: #ebe5d8;
   /* Scale comes from the owning view. Local defaults here would shadow an ancestor's live
      paperLayoutStyle (notably the Markdown sheet), freezing its text/material at 15px/680px. */
@@ -16340,6 +16341,54 @@ button.pull-checks__name {
   --paper-base: #262431;
   background-image: url('./assets/paper-midnight.png');
   background-size: var(--paper-tile-size, 680px) var(--paper-tile-size, 680px);
+}
+/* One light field across the whole sheet (including opaque TUI cells). Kept separate
+   from the repeating stock texture, so resizing the grid never repeats the lamp. */
+.terminal-paper::before {
+  content: ''; position: absolute; inset: 0; z-index: 4; pointer-events: none;
+  border-radius: inherit;
+  /* A projection has one physical scale. Width follows the sheet partway and
+     the type size partway; its height follows its own aspect, never the pane. */
+  font-size: var(--paper-font-size, 15px);
+  background-color: var(--paper-lamp-room, rgb(132 122 104));
+  background-image: var(--paper-lamp-image, url('./assets/paper-lamp-warm.png'));
+  background-repeat: no-repeat;
+  background-size: clamp(34em, calc(48% + 28em), 88em) auto;
+  background-position: 48% 25%;
+  mix-blend-mode: var(--paper-lamp-blend, multiply);
+  opacity: var(--paper-lamp-opacity, .75);
+}
+.terminal-paper--moonlit { --paper-lamp-room: rgb(154 149 138); --paper-lamp-image: url('./assets/paper-lamp-moonlit.png'); }
+.terminal-paper--midnight { --paper-lamp-room: black; --paper-lamp-blend: screen; --paper-lamp-image: url('./assets/paper-lamp-midnight.png'); }
+.terminal-paper.lamp-desk-lamp {
+  --paper-lamp-image: url('./assets/paper-lamp-warm.png');
+  --paper-lamp-room: rgb(132 122 104);
+}
+.terminal-paper--midnight.lamp-desk-lamp {
+  --paper-lamp-image: url('./assets/paper-lamp-midnight.png');
+  --paper-lamp-room: black;
+}
+.terminal-paper.lamp-moonlight {
+  --paper-lamp-image: url('./assets/paper-lamp-moonlit.png');
+  --paper-lamp-room: rgb(154 149 138);
+}
+.terminal-paper--midnight.lamp-moonlight {
+  --paper-lamp-image: url('./assets/paper-lamp-night-window.png');
+  --paper-lamp-room: black;
+}
+.terminal-paper.lamp-carriage::before {
+  background: radial-gradient(ellipse 19em 13em at var(--carriage-x, 50%) var(--carriage-y, 75%),
+    #fff2c9 0%, #eddaaf 30%, #aa9981 75%, #877e72 100%);
+}
+.terminal-paper--midnight.lamp-carriage::before {
+  background: radial-gradient(ellipse 19em 13em at var(--carriage-x, 50%) var(--carriage-y, 75%),
+    #705535, #382c1f 45%, black 100%);
+}
+/* This room keeps the cotton paper. Its cone is solved at the sheet's own aspect ratio. */
+.terminal-paper.lamp-desk-lamp::before,
+.midnight-study:not(.lamp-moonlight):not(.lamp-carriage)::before {
+  background: var(--midnight-field, none) center / 100% 100% no-repeat;
+  opacity: 1;
 }
 .terminal-paper::after {
   content: ''; position: absolute; inset: 0; z-index: 4; pointer-events: none;
@@ -16461,6 +16510,19 @@ button.pull-checks__name {
 .paper-preset__sample { font: 14px 'Nodeterm Maple Mono', monospace; }
 .paper-preset__colours { display: flex; gap: 5px; }
 .paper-preset__colours i { width: 8px; height: 8px; border-radius: 50%; }
+/* Preedit covers underlying prompt text while retaining the paper stock. A non-layout
+   underline distinguishes provisional pinyin from committed terminal output. */
+.terminal-paper .xterm .composition-view.active {
+  background: var(--paper-base) var(--preedit-stock, url('./assets/paper-linen.png')) repeat;
+  background-size: var(--paper-tile-size, 680px) var(--paper-tile-size, 680px);
+  color: #35291f;
+  box-shadow: inset 0 -1px #8c7051;
+}
+.terminal-paper--cotton { --preedit-stock: url('./assets/paper-cotton.png'); }
+.terminal-paper--moonlit { --preedit-stock: url('./assets/paper-moonlit.png'); }
+.terminal-paper ::highlight(nt-wet-preedit) {
+  color: #904315;
+}
 .terminal-paper-ink {
   position: absolute;
   left: 0;
@@ -18888,7 +18950,7 @@ body.focus-mode .dock:hover {
   --folio-paper: #e5e4e0; --folio-ink: #302d38; --folio-muted: #716a79;
 }
 .term-node[data-paper-theme='paper-midnight'] {
-  --folio-paper: #262431; --folio-ink: #e8e2d5; --folio-muted: #b3a99b;
+  --folio-paper: #b69d7c; --folio-ink: #30241a; --folio-muted: #62503e;
 }
 .term-node[data-paper-theme] > .term-node__header,
 .term-node[data-paper-theme] > .term-node__labelrow {

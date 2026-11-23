@@ -66,13 +66,10 @@ export const TERMINAL_THEMES: readonly TerminalTheme[] = [
     }
   },
   {
-    id: 'paper-midnight', label: 'Midnight Study', dark: true, paper: true, paperMaterial: 'midnight',
+    id: 'paper-midnight', label: 'Midnight Study', dark: false, paper: true, paperMaterial: 'cotton',
     theme: {
-      background: '#262431', foreground: '#e8e2d5', cursor: '#d9bb83', cursorAccent: '#262431',
-      selectionBackground: '#bda6743d', black: '#17161f', red: '#e39b96', green: '#b0c49d',
-      yellow: '#dfc18a', blue: '#9bb6d6', magenta: '#c1a3cd', cyan: '#96c6c3', white: '#ded8ce',
-      brightBlack: '#a29aa8', brightRed: '#efb4ad', brightGreen: '#c3d7b1', brightYellow: '#efdaa9',
-      brightBlue: '#b5cbe5', brightMagenta: '#d9bddd', brightCyan: '#b1ded7', brightWhite: '#faf4e7'
+      background: '#eee6d5', foreground: '#2a2019', cursor: '#493929', cursorAccent: '#eee6d5',
+      selectionBackground: '#80674438'
     }
   },
   {
@@ -450,9 +447,10 @@ export function isPaperTheme(id: string | undefined): boolean {
   return resolveTerminalTheme(id).paper === true
 }
 
-export function paperThemeClass(id: string | undefined): string {
+export function paperThemeClass(id: string | undefined, source?: import('@shared/types').Settings['terminalPaperLightSource']): string {
   const t = resolveTerminalTheme(id)
-  return t.paper ? ` terminal-paper${t.dark ? ' terminal-paper--night' : ''}${t.paperMaterial ? ` terminal-paper--${t.paperMaterial}` : ''}` : ''
+  const lamp = source === 'carriage' || source === 'desk-lamp' || source === 'moonlight' ? ' lamp-' + source : ''
+  return t.paper ? ` terminal-paper${lamp}${t.id === 'paper-midnight' ? ' midnight-study' : ''}${t.dark ? ' terminal-paper--night' : ''}${t.paperMaterial ? ` terminal-paper--${t.paperMaterial}` : ''}` : ''
 }
 
 export const PAPER_TYPOGRAPHY = {

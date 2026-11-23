@@ -1,3 +1,6 @@
+import type { Viewport, Rect } from '@xyflow/react'
+import { CANVAS_MIN_ZOOM, CANVAS_MAX_ZOOM } from './zoom-limits'
+
 /**
  * Fit-view geometry: place the canvas content in the largest chrome-free rectangle.
  *
@@ -221,4 +224,19 @@ export function solveFitPadding(
   const v = wrap.getBoundingClientRect()
   // `frame` is pane-local, so the pane's own box IS the outer rect at the origin.
   return rectToPadding({ left: 0, top: 0, right: v.width, bottom: v.height }, frame)
+}
+
+/** A one-axis fit keeps the world point at the middle of the other axis in place. */
+export function lockedFitViewport(mode: 'horizontal' | 'vertical' | 'all', bounds: Rect, frame: FitRect, current: Viewport): Viewport {
+  const zx = width(frame) / bounds.width
+  const zy = height(frame) / bounds.height
+  const scale = mode === 'horizontal' ? zx : mode === 'vertical' ? zy : Math.min(zx, zy)
+  const zoom = Math.min(CANVAS_MAX_ZOOM, Math.max(CANVAS_MIN_ZOOM, scale))
+  const cx = (frame.left + frame.right) / 2
+  const cy = (frame.top + frame.bottom) / 2
+  return {
+    x: mode === 'vertical' ? cx - (cx - current.x) * zoom / current.zoom : cx - (bounds.x + bounds.width / 2) * zoom,
+    y: mode === 'horizontal' ? cy - (cy - current.y) * zoom / current.zoom : cy - (bounds.y + bounds.height / 2) * zoom,
+    zoom
+  }
 }

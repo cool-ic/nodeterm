@@ -25,14 +25,13 @@ const modalTerminal = read('../components/kanban/ModalTerminal.tsx')
 const sessionCard = read('../components/kanban/SessionCard.tsx')
 
 describe('chat view session fallback wiring', () => {
-  it('the canvas node gates Chat, the ⌘M hint and the meter on the shared rule', () => {
+  it('the canvas node resolves Chat through the shared session rule', () => {
     expect(terminalNode).toContain('transcriptSessionFor({')
     expect(terminalNode).toContain('persisted: data.agentSessionId')
     expect(terminalNode).toMatch(/const chatAvailable = showChat && !!transcript\.sessionId/)
     expect(terminalNode).not.toMatch(/chatAvailable = showChat && !!status\?\.sessionId/)
     expect(terminalNode).toMatch(/useContextEnsure\([^)]*transcript\.sessionId, transcript\.cwd/)
     expect(terminalNode).toMatch(/sessionId=\{transcript\.sessionId\}\s*\n\s*sessionFallback=\{transcript\.fallback\}/)
-    expect(terminalNode).toMatch(/sessionId=\{transcript\.sessionId \?\? null\}/)
   })
 
   it('the card modal uses the same rule for Chat and its meter', () => {

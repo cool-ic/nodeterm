@@ -21,7 +21,7 @@ describe('paper palettes', () => {
   it('shares paper treatment across all palettes without changing ordinary themes', () => {
     expect(paperThemeClass('paper-cotton')).toContain('terminal-paper--cotton')
     expect(isPaperTheme('paper-midnight')).toBe(true)
-    expect(paperThemeClass('paper-midnight')).toContain('terminal-paper--night')
+    expect(paperThemeClass('paper-midnight')).toContain('midnight-study')
     expect(paperThemeClass('paper-moonlit')).toContain('terminal-paper--moonlit')
     expect(paperThemeClass('nord')).toBe('')
     expect(paperThemeClass('unknown')).toBe('')
@@ -34,7 +34,7 @@ it('keeps all 256-colour paper inks legible on darker texture regions', () => {
   for(const ink of PAPER_EXTENDED_ANSI) expect(paperInkContrast(ink)).toBeGreaterThanOrEqual(5)
   const cotton=TERMINAL_THEMES.find(t=>t.id==='paper-cotton')!
   expect(cotton.theme.extendedAnsi).toBe(PAPER_EXTENDED_ANSI)
-  expect(TERMINAL_THEMES.find(t=>t.id==='paper-midnight')!.theme.extendedAnsi).toBeUndefined()
+  expect(TERMINAL_THEMES.find(t=>t.id==='paper-midnight')!.theme.extendedAnsi).toBe(PAPER_EXTENDED_ANSI)
   // The actual p10k indices in the user's prompt must not escape the paper palette.
   for(const i of [31,39,103,101]) expect(paperInkContrast(PAPER_EXTENDED_ANSI[i-16])).toBeGreaterThanOrEqual(5)
 })

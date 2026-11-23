@@ -141,7 +141,6 @@ describe('claude-transcript gates', () => {
   it('is derived from the agent, not from the meter', () => {
     // The fact itself, kept separate from `showUsage` one line above it.
     expect(terminalNode).toContain('const claudeTranscript = readsClaudeTranscript(agentId)')
-    expect(terminalNode).toContain('const showUsage = !!agentId && hasUsage(agentId)')
   })
 
   /**
@@ -181,12 +180,5 @@ describe('claude-transcript gates', () => {
     expect(text, `${lineNo}: ${text.trim()}`).not.toContain('showUsage')
   })
 
-  it('leaves the meter itself on the meter capability', () => {
-    // The inverse mistake: `USAGE_CAPABLE` is what decides whether a meter is shown at all, and
-    // narrowing THAT to claude would take codex's and gemini's meters away.
-    const found = sites('<ContextMeter')
-    expect(found.length).toBe(1)
-    const [lineNo, text] = found[0]
-    expect(text, `${lineNo}: ${text.trim()}`).toContain('showUsage &&')
-  })
+
 })

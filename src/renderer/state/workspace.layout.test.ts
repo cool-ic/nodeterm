@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   arrangeNodes,
+  stackDirectStations, toggleCollapsed, flowToNodeStates, nodeStatesToFlow,
   alignNodes,
   arrangeByLineage,
   arrangeGroupChildren,
@@ -653,5 +654,30 @@ describe('lineageLayers slots siblings under their OPENER first', () => {
     const nodes = [n('o', 0, 0), n('a', 0, 200), n('b', 300, 200), n('c', 0, 400), n('d', 300, 400)]
     const { layers } = lineageLayers(nodes, [opens('o', 'a'), opens('o', 'b'), opens('a', 'd'), opens('b', 'c'), waits('a', 'c')])
     expect(layers).toEqual([['o'], ['a', 'b'], ['d', 'c']])
+  })
+})
+
+describe('direct station stack', () => {
+  it('preserves reading order, expands to the original size after reload, and only moves direct peers', () => {
+    const owner = n('owner', 100, 50)
+    const first = n('first', 700, 300, 1170, 800)
+    first.data.openedBy = owner.id
+    const second = n('second', 1, 800, 2700, 600)
+    const unrelated = n('other', 100, 140, 300, 80)
+    const grandchild = n('grand', 2500, 10)
+    const edges = [{ source: owner.id, target: second.id }, { source: second.id, target: grandchild.id }]
+    const original = toggleCollapsed([owner, first, second, unrelated, grandchild], ['first', 'second'])
+    const arranged = stackDirectStations(original, owner.id, edges)
+    expect(arranged[1].position).toEqual({ x: 100, y: 236 })
+    expect(arranged[2].position.y).toBe(arranged[1].position.y + arranged[1].height! + 16)
+    expect(arranged[1].width).toBe(arranged[2].width)
+    expect(arranged[3]).toBe(unrelated)
+    expect(arranged[4]).toBe(grandchild)
+    expect(stackDirectStations(arranged, owner.id, edges)).toBe(arranged)
+    const reloaded = nodeStatesToFlow(flowToNodeStates(arranged))
+    const expanded = toggleCollapsed(reloaded, ['first', 'second'])
+    expect(expanded[1]).toMatchObject({ width: 1170, height: 800 })
+    expect(expanded[2]).toMatchObject({ width: 2700, height: 600 })
+    expect(toggleCollapsed(expanded, ['first'])[1].width).toBe(arranged[1].width)
   })
 })

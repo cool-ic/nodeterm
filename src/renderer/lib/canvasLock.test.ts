@@ -57,12 +57,13 @@ describe('directional camera locks', () => {
     expect(horizontal).toEqual({ x: 42, y: -61, zoom: 1 })
     expect(vertical).toEqual({ x: 182, y: 19, zoom: 1 })
   })
-  it('leaves zoom anchoring and the unlocked path unchanged', () => {
+  it('rejects the entire zoom transform in every locked mode', () => {
     const previous = { x: 42, y: 19, zoom: 1 }, next = { x: 18, y: 33, zoom: 1 }
     expect(constrainCanvasPan(next, previous, 'none')).toBe(next)
     const zoom = { x: -42, y: -19, zoom: 2 }
-    expect(constrainCanvasPan(zoom, previous, 'horizontal')).toBe(zoom)
-    expect(constrainCanvasPan(zoom, previous, 'vertical')).toBe(zoom)
+    expect(constrainCanvasPan(zoom, previous, 'all')).toBe(previous)
+    expect(constrainCanvasPan(zoom, previous, 'horizontal')).toBe(previous)
+    expect(constrainCanvasPan(zoom, previous, 'vertical')).toBe(previous)
   })
   it('projects edge auto-pan onto the allowed axis too', () => {
     expect(constrainPanDelta({ x: -8, y: 12 }, 'horizontal')).toEqual({ x: 0, y: 12 })

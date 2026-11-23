@@ -26,6 +26,8 @@ export const TERMINAL_RESET_KEYS = [
   'cursorBlink',
   'terminalLineHeight',
   'terminalLetterSpacing',
+  'terminalPaperLightSource',
+  'terminalPaperLamp',
   'terminalTypewriterSound',
   'terminalTypewriterVolume',
   'terminalGpuRendering'

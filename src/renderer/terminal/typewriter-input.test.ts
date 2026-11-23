@@ -40,10 +40,17 @@ describe('passive local terminal sound', () => {
     key({ ...event, metaKey: true, key: 'v' })
     key({ ...event, isComposing: true })
     expect(play).toHaveBeenCalledTimes(1)
-    compose({ target: a, isTrusted: true, data: '你好' })
-    expect(play).toHaveBeenCalledTimes(2)
+    const observe = (name: string) => add.mock.calls.find(([n]) => n === name)![1] as (e: unknown) => void
+    const ime = (data: string) => ({ target: a, data, isTrusted: true })
+    observe('compositionstart')(ime(''))
+    key(event) // some IMEs omit isComposing on an intermediate keydown
+    for (const text of ['n', 'ni', 'ni', 'n', '你']) observe('compositionupdate')(ime(text))
+    compose(ime('你'))
+    observe('compositionstart')(ime(''))
+    compose(ime('')) // cancellation
+    expect(play.mock.calls.flat()).toEqual(['key','compose','compose','backspace','select','commit'])
     input.focus(); key({ ...event, target: input })
-    expect(play).toHaveBeenCalledTimes(2)
+    expect(play).toHaveBeenCalledTimes(6)
     expect(preventDefault).not.toHaveBeenCalled()
     expect(stopPropagation).not.toHaveBeenCalled()
     expect(add.mock.calls.find(([name]) => name === 'keydown')![2]).toEqual({ capture: true, passive: true })

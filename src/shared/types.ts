@@ -599,6 +599,8 @@ export interface CanvasNodeState {
   /** Labels for organizing/filtering terminals. */
   tags?: string[]
   /** When true the node body is hidden (header-only). */
+  /** Working width restored after a compact station header expands. */
+  expandedWidth?: number
   collapsed?: boolean
   /** Agent nodes only: when true, this node's subagent/loop fan-out cards are hidden. */
   hideFanout?: boolean
@@ -2047,6 +2049,8 @@ export interface Settings {
   terminalTypewriterSound: boolean
   terminalTypewriterVolume: number
   /** Show the paper sheet's font-relative content margins; absent = edge-to-edge. */
+  terminalPaperLightSource?: 'auto' | 'carriage' | 'desk-lamp' | 'moonlight'
+  terminalPaperLamp?: number
   terminalPaperMargins?: boolean
   /** Empty string = use the system default shell. */
   defaultShell: string
@@ -2611,6 +2615,8 @@ export const DEFAULT_SETTINGS: Settings = {
   terminalLetterSpacing: 0,
   terminalTypewriterSound: false,
   terminalTypewriterVolume: 25,
+  terminalPaperLightSource: 'auto',
+  terminalPaperLamp: 75,
   terminalPaperMargins: false,
   defaultShell: '',
   gridSize: 24,

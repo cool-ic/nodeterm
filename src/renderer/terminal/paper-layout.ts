@@ -5,9 +5,10 @@ export const PAPER_REFERENCE_FONT = 15
 export const PAPER_REFERENCE_TILE = 680
 const PAPER_REFERENCE_BLOCK_MARGIN = 22
 /** Font-relative material and margins; outer canvas zoom transforms paper and glyphs together. */
-export function paperLayoutStyle(theme: string, fontSize: number, margins = false): CSSProperties | undefined {
+export function paperLayoutStyle(theme: string, fontSize: number, margins = false, lamp = 75): CSSProperties | undefined {
   if (!isPaperTheme(theme)) return undefined
   return {
+    '--paper-lamp-opacity': Number.isFinite(lamp) ? Math.min(100, Math.max(0, lamp)) / 100 : 0.75,
     '--paper-font-size': `${fontSize}px`,
     '--paper-tile-size': `${PAPER_REFERENCE_TILE * fontSize / PAPER_REFERENCE_FONT}px`,
     '--paper-margin-block': margins === true ? `${fontSize * PAPER_REFERENCE_BLOCK_MARGIN / PAPER_REFERENCE_FONT}px` : '0px',

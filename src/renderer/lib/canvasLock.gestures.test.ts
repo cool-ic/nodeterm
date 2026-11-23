@@ -13,12 +13,13 @@ function fixture(mode: CanvasLockMode) {
   pane.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600, toJSON() {} })
   document.body.append(pane)
   let previous = { x: 40, y: 20, zoom: 1 }, visible = previous
+  let explicitFit: typeof previous | null = null
   const engine = XYPanZoom({
     domNode: pane, minZoom: 0.1, maxZoom: 4, translateExtent: [[-Infinity, -Infinity], [Infinity, Infinity]], viewport: previous,
     onDraggingChange: () => {},
-    onPanZoomStart: (_e, vp) => { previous = vp },
-    onPanZoom: (event, next) => {
-      const projected = event ? constrainCanvasPan(next, previous, mode) : next
+    onPanZoomStart: (_e, vp) => { previous = constrainCanvasPan(vp, previous, mode) },
+    onPanZoom: (_event, next) => {
+      const projected = constrainCanvasPan(next, previous, mode, explicitFit)
       previous = projected
       if (projected !== next) { visible = projected; engine.syncViewport(projected) }
     }
@@ -32,7 +33,10 @@ function fixture(mode: CanvasLockMode) {
     connectionInProgress: false, paneClickDistance: 0, selectionOnDrag: false
   })
   cleanups.push(() => engine.destroy())
-  return { pane, engine, visible: () => visible }
+  return { pane, engine, visible: () => visible, fit: async (vp: typeof previous) => {
+    explicitFit = vp
+    try { await engine.setViewport(vp) } finally { explicitFit = null }
+  } }
 }
 
 describe('directional locks on the real pan engine', () => {
@@ -67,11 +71,21 @@ describe('directional locks on the real pan engine', () => {
     view.dispatchEvent(mouse('mouseup', { button: 1 }))
   })
 
-  it('allows deliberate navigation while an axis is locked', async () => {
-    const f = fixture('horizontal')
-    await f.engine.setViewport({ x: 120, y: -90, zoom: 1 })
-    expect(f.visible()).toEqual({ x: 120, y: -90, zoom: 1 })
+  it.each(['all', 'horizontal', 'vertical'] as const)('constrains programmatic panel framing and pan: %s', async mode => {
+    const f = fixture(mode)
     await f.engine.setViewport({ x: -80, y: -40, zoom: 2 })
-    expect(f.visible()).toEqual({ x: -80, y: -40, zoom: 2 })
+    expect(f.visible()).toEqual({ x: 40, y: 20, zoom: 1 })
+    await f.engine.setViewport({ x: 120, y: -90, zoom: 1 })
+    expect(f.visible()).toEqual({ x: mode === 'vertical' ? 120 : 40, y: mode === 'horizontal' ? -90 : 20, zoom: 1 })
+    expect(f.engine.getViewport()).toEqual(f.visible())
   })
+  it.each(['all', 'horizontal', 'vertical'] as const)('accepts an explicit fit once and locks its result: %s', async mode => {
+    const f = fixture(mode)
+    const target = { x: 15.25, y: -60.75, zoom: 0.71875 }
+    await f.fit(target)
+    expect(f.visible()).toEqual(target)
+    await f.engine.setViewport({ x: -80, y: -40, zoom: 2 })
+    expect(f.engine.getViewport()).toEqual(target)
+  })
+
 })

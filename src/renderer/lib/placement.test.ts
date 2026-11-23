@@ -1,3 +1,5 @@
+import { clearTerminalSpot } from './placement'
+import { stationSnap } from './stationSnap'
 import { describe, it, expect } from 'vitest'
 import {
   CASCADE_STEP,
@@ -284,5 +286,21 @@ describe('emptySpotCenter (issue #1140)', () => {
     const box: Box = { x: -50, y: -50, w: 100, h: 100 }
     const c = emptySpotCenter([box], undefined, { x: 0, y: 0 }, size)
     expect(overlaps(tl(c), box)).toBe(false)
+  })
+})
+
+describe('manual terminal placement', () => {
+  it('finds clear space on a crowded canvas after grid rounding', () => {
+    const occupied = [{ x: -2000, y: -2000, w: 4000, h: 4000 }]
+    const rect = { x: 0, y: 0, w: 600, h: 400 }
+    const at = clearTerminalSpot(occupied, rect, 20)
+    expect(at.x >= 2000 || at.x + 600 <= -2000 || at.y >= 2000 || at.y + 400 <= -2000).toBe(true)
+    expect(clearTerminalSpot(occupied, { ...rect, ...at }, 20)).toEqual(at)
+  })
+  it('uses screen pixels for nearby alignment and previews the release position', () => {
+    const neighbor = { x: 0, y: 0, w: 520, h: 40 }
+    const moving = { ...neighbor, x: 8, y: 62 }
+    expect(stationSnap(moving, [neighbor], 0.5)).toMatchObject({ x: 0, y: 56 })
+    expect(stationSnap(moving, [neighbor], 2)).toMatchObject({ x: 8, y: 62, guide: '' })
   })
 })

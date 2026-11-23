@@ -1,3 +1,5 @@
+import { useMidnightStudy } from '../../terminal/midnight-study'
+import { attachCarriageLight } from '../../terminal/carriage-light'
 import { useFontReadyVisual } from '../../terminal/useFontReadyVisual'
 import { installPaperDimReadability } from '../../terminal/paper-dim'
 import { paperLayoutStyle } from '../../terminal/paper-layout'
@@ -56,6 +58,7 @@ export function TerminalPreview(): React.JSX.Element {
   // right beside it. Scoping it to the active project would repaint the picture with that project's
   // override, so the row the user is dragging would appear to do nothing.
   const { visual, fontsReady } = useFontReadyVisual(useXtermVisualSettings())
+  useMidnightStudy(hostRef, visual.terminalTheme, visual.terminalPaperLightSource, visual.terminalPaperLamp)
 
   useEffect(() => {
     if (!fontsReady) return
@@ -72,11 +75,13 @@ export function TerminalPreview(): React.JSX.Element {
     activateUnicode11(term)
     termRef.current = term
     term.open(hostRef.current!)
+    const releaseLight = attachCarriageLight(term)
     const releasePaperDim = installPaperDimReadability(term)
     // Same cell width as the real terminals, so the preview shows the layout users get.
     quantizeCharSize(term)
     term.write(SAMPLE)
     return () => {
+      releaseLight()
       releasePaperDim()
       termRef.current = null
       term.dispose()
@@ -93,7 +98,7 @@ export function TerminalPreview(): React.JSX.Element {
 
   return (
     <div className="settings-term-preview">
-      <div ref={hostRef} style={paperLayoutStyle(visual.terminalTheme, visual.fontSize, visual.terminalPaperMargins)} className={paperThemeClass(visual.terminalTheme).trim() || undefined} />
+      <div ref={hostRef} style={paperLayoutStyle(visual.terminalTheme, visual.fontSize, visual.terminalPaperMargins, visual.terminalPaperLamp)} className={paperThemeClass(visual.terminalTheme, visual.terminalPaperLightSource).trim() || undefined} />
     </div>
   )
 }

@@ -229,6 +229,8 @@ export type XtermVisualSettings = Pick<
   | 'terminalLetterSpacing'
   | 'terminalTheme'
   | 'terminalPaperMargins'
+  | 'terminalPaperLamp'
+  | 'terminalPaperLightSource'
   | 'tmuxScrollback'
 >
 
@@ -249,6 +251,8 @@ export const XTERM_VISUAL_KEYS = [
   'terminalLetterSpacing',
   'terminalTheme',
   'terminalPaperMargins',
+  'terminalPaperLamp',
+  'terminalPaperLightSource',
   'tmuxScrollback'
 ] as const satisfies readonly (keyof XtermVisualSettings)[]
 
