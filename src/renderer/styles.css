@@ -16523,6 +16523,10 @@ button.pull-checks__name {
 .terminal-paper ::highlight(nt-wet-preedit) {
   color: #904315;
 }
+.terminal-paper ::highlight(nt-wet-ink-1) { text-shadow: 0 0 .045em color-mix(in srgb, currentColor 12%, transparent); }
+.terminal-paper ::highlight(nt-wet-ink-2) { text-shadow: 0 0 .045em color-mix(in srgb, currentColor 24%, transparent); }
+.terminal-paper ::highlight(nt-wet-ink-3) { text-shadow: 0 0 .045em color-mix(in srgb, currentColor 36%, transparent); }
+.terminal-paper ::highlight(nt-wet-ink-4) { text-shadow: 0 0 .045em color-mix(in srgb, currentColor 48%, transparent); }
 .terminal-paper-ink {
   position: absolute;
   left: 0;

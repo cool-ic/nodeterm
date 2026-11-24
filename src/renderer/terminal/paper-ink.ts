@@ -1,3 +1,4 @@
+import { DomInk } from './dom-ink'
 import { installPreeditInk } from './preedit-ink'
 import { attachCarriageLight } from './carriage-light'
 import { VisibleInkChanges, inkSignature, type InkChange } from './paper-ink-tracker'
@@ -44,12 +45,12 @@ function inkColor(cell: IBufferCell, theme: ITheme = {}): string {
 }
 
 /** Cache rasterized ink, not per-frame text/shadow synthesis. Shared and byte-bounded across panes. */
-function stampFor(cell: IBufferCell, term: Terminal, cw: number, ch: number, dpr: number): { image: HTMLCanvasElement; pad: number } | null {
+function stampFor(cell: IBufferCell, term: Terminal, cw: number, ch: number, dpr: number, baseline?: number, left?: number): { image: HTMLCanvasElement; pad: number } | null {
   const size = term.options.fontSize ?? 15
   const ink = inkGeometry(size), pad = Math.ceil(ink.blur * 3 + 1)
   const font = `${cell.isItalic() ? 'italic ' : ''}${cell.isBold() ? term.options.fontWeightBold : term.options.fontWeight} ${size}px ${term.options.fontFamily}`
   const color = inkColor(cell, term.options.theme)
-  const key = `${font}:${color}:${cell.isDim()}:${cell.getChars()}:${cell.getWidth()}:${cw}:${ch}:${term.options.letterSpacing}:${dpr}`
+  const key = `${font}:${color}:${cell.isDim()}:${cell.getChars()}:${cell.getWidth()}:${cw}:${ch}:${term.options.letterSpacing}:${dpr}:${baseline}:${left}`
   let image = stamps.get(key)
   if (image) return { image, pad }
   image = document.createElement('canvas')
@@ -59,10 +60,14 @@ function stampFor(cell: IBufferCell, term: Terminal, cw: number, ch: number, dpr
   if (!c) return null
   c.setTransform(dpr, 0, 0, dpr, 0, 0)
   c.font = font; c.textBaseline = 'ideographic'
-  const metrics = c.measureText('W')
-  const height = Math.ceil(metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent)
-  const x = pad + Math.floor((term.options.letterSpacing ?? 0) / 2)
-  const y = pad + Math.round((ch - height) / 2) + height
+  const x = pad + (left ?? Math.floor((term.options.letterSpacing ?? 0) / 2))
+  let y = baseline
+  if (y === undefined) {
+    const metrics = c.measureText('W')
+    const height = Math.ceil(metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent)
+    y = Math.round((ch - height) / 2) + height
+  }
+  y += pad
   c.fillStyle = color; c.shadowColor = color; c.shadowBlur = ink.blur * .48 * dpr
   c.globalAlpha = cell.isDim() ? .65 : 1
   c.fillText(cell.getChars(), x, y)
@@ -96,6 +101,7 @@ export class PaperInkAddon implements ITerminalAddon {
     term.element!.parentElement!.appendChild(canvas)
     const c = canvas.getContext('2d')
     if (!c) { canvas.remove(); return }
+    const domInk = new DomInk()
     const changes = new VisibleInkChanges()
     let strikes: Mark[] = [], frame = 0, dirty = false, output = false
     let theme = term.options.theme
@@ -104,6 +110,7 @@ export class PaperInkAddon implements ITerminalAddon {
     const enabled = () => !!term.element?.closest('.terminal-paper') && !reduced.matches &&
       !document.hidden && !term.hasSelection() && screen.isConnected && screen.getClientRects().length > 0
     const clear = () => {
+      domInk.paint(new Map())
       strikes = []
       cancelAnimationFrame(frame); frame = 0
       if (dirty) c.clearRect(0, 0, canvas.width, canvas.height)
@@ -122,30 +129,56 @@ export class PaperInkAddon implements ITerminalAddon {
       const w = parseFloat(screen.style.width) || screen.offsetWidth
       const h = parseFloat(screen.style.height) || screen.offsetHeight
       if (!w || !h) { clear(); return }
+      const buffer = term.buffer.active
+      const scratchGrid = term.element?.classList.contains('glyphgrid-mode')
+      const rows = !scratchGrid && typeof Highlight !== 'undefined' && globalThis.CSS?.highlights
+        ? screen.querySelector('.xterm-rows') : null
+      // WebGL's atlas uses the measured device character height, not the font's
+      // bounding box. These differ for fallback fonts and after DPR rounding.
+      const dims = (term as unknown as { _core?: { _renderService?: { dimensions?: {
+        device: { char: { top: number; left: number; height: number }; cell: { height: number } }
+      } } } })._core?._renderService?.dimensions
+      const cw = w / term.cols, ch = h / term.rows
+      const unit = dims?.device.cell.height ? ch / dims.device.cell.height : 0
+      const baseline = unit && dims ? (dims.device.char.height + dims.device.char.top) * unit : undefined
+      const left = unit && dims ? dims.device.char.left * unit : undefined
       const dpr = Math.min(2, window.devicePixelRatio || 1)
-      const host = term.element!.parentElement!
-      if (canvas.parentElement !== host) host.appendChild(canvas)
-      canvas.style.left = `${term.element!.offsetLeft + screen.offsetLeft}px`
-      canvas.style.top = `${term.element!.offsetTop + screen.offsetTop}px`
-      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-        canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr)
+      const nextRanges = new Map<Range, string>()
+      if (!rows) {
+        const host = term.element!.parentElement!
+        if (canvas.parentElement !== host) host.appendChild(canvas)
+        canvas.style.left = `${term.element!.offsetLeft + screen.offsetLeft}px`
+        canvas.style.top = `${term.element!.offsetTop + screen.offsetTop}px`
         canvas.style.width = `${w}px`; canvas.style.height = `${h}px`
+        if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+          canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr)
+        }
+        c.setTransform(canvas.width / w, 0, 0, canvas.height / h, 0, 0)
+        c.clearRect(0, 0, w, h)
+        dirty = true
+      } else if (dirty) {
+        canvas.width = canvas.height = 1
+        dirty = false
       }
-      c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h)
-      dirty = true
-      const buffer = term.buffer.active, cw = w / term.cols, ch = h / term.rows
       const scratch = buffer.getNullCell()
       strikes = strikes.filter((s) => now - s.at < INK_SETTLE_MS && s.line >= buffer.viewportY &&
         s.line < buffer.viewportY + term.rows && inkSignature(buffer.getLine(s.line)?.getCell(s.col, scratch)) === s.signature)
       for (const s of strikes) {
         const cell = buffer.getLine(s.line)!.getCell(s.col, scratch)!
         if (!inkCellMatches(cell, s.chars)) continue // concealed/inverse UI retains its renderer treatment
-        const stamp = stampFor(cell, term, cw, ch, dpr)
+        if (rows) {
+          const row = rows.children[s.line - buffer.viewportY]
+          const range = row && domInk.range(row, buffer.getLine(s.line)!, term.cols, s.col)
+          if (range) nextRanges.set(range, 'nt-wet-ink-' + Math.ceil(inkStrength(now - s.at) * 8))
+          continue
+        }
+        const stamp = stampFor(cell, term, cw, ch, dpr, baseline, left)
         if (!stamp) continue
         c.globalAlpha = inkStrength(now - s.at)
         c.drawImage(stamp.image, s.col * cw - stamp.pad, (s.line - buffer.viewportY) * ch - stamp.pad,
           stamp.image.width / dpr, stamp.image.height / dpr)
       }
+      domInk.paint(nextRanges)
       c.globalAlpha = 1
       if (strikes.length) frame = requestAnimationFrame(draw)
       else clear()
