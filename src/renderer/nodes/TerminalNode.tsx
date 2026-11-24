@@ -33,6 +33,7 @@ import { SearchAddon } from '@xterm/addon-search'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { PaperInkAddon } from '../terminal/paper-ink'
 import { paperThemeClass, isPaperTheme, resolveTerminalTheme } from '../terminal/themes'
+import { installWebglViewport } from '../terminal/webgl-viewport'
 import { installWebglAtlasIdentity } from '../terminal/webgl-atlas-identity'
 import { ChatPanelFallback } from './ChatPanelFallback'
 // ChatPanel (the ⌘M transcript view) is code-split with the markdown renderer it uses: neither is
@@ -2695,6 +2696,7 @@ export function TerminalNode({
         })
         withPaperBackgroundShader(() => term.loadAddon(a))
         if (!installPaperBackgroundMaterial(a, () => glassCellAlphaRef.current === -1)) throw new Error('Paper background material adapter unavailable')
+        if (!installWebglViewport(a)) throw new Error('WebGL viewport adapter unavailable')
         if (!installWebglAtlasIdentity(a)) throw new Error('WebGL atlas identity guard unavailable')
         webgl = a
         // Glass: app-painted cell backgrounds become tinted glass (glass-cell-backgrounds.ts). A

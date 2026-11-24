@@ -20,7 +20,7 @@ it('restores texture bindings and active unit even when rectangle drawing throws
   getUniformLocation:()=>({}),getParameter:(p:number)=>p===1?active:bindings.get(active),
   activeTexture:(v:number)=>{active=v},bindTexture:(_t:number,v:any)=>bindings.set(active,v),
   createTexture:()=>({}),deleteTexture:()=>{deleted++},texParameteri:()=>{},texImage2D:()=>{},
-  useProgram:()=>{},uniform1i:()=>{},uniform1f:()=>{},uniform3fv:()=>{},uniform4fv:()=>{},canvas:{width:100,height:100}}
+  useProgram:()=>{},uniform1i:()=>{},uniform2f(){},uniform1f:()=>{},uniform3fv:()=>{},uniform4fv:()=>{},canvas:{width:100,height:100}}
  const rr={_gl:gl,_program:{},renderBackgrounds:()=>{throw Error('draw')},renderCursor:()=>{},dispose:()=>{}}
  expect(installPaperBackgroundMaterial({_renderer:{_rectangleRenderer:{value:rr}}},()=>false)).toBe(true)
  expect(()=>rr.renderBackgrounds()).toThrow('draw')

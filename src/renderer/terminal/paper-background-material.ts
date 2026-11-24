@@ -25,10 +25,10 @@ uniform float u_paper;
 uniform sampler2D u_paperTexture;
 uniform vec3 u_paperMean;
 uniform vec4 u_paperGeometry;
-uniform float u_paperDpr;`)
+uniform vec2 u_paperDpr;`)
     .replace('outColor = v_color;',`outColor = v_color;
   if (u_paper > .5) {
-    vec2 css = vec2(gl_FragCoord.x, u_paperGeometry.z * u_paperDpr - gl_FragCoord.y) / u_paperDpr;
+    vec2 css = vec2(gl_FragCoord.x, u_paperGeometry.z * u_paperDpr.y - gl_FragCoord.y) / u_paperDpr;
     vec2 uv = (css + u_paperGeometry.xy) / u_paperGeometry.w;
     vec3 relief = texture(u_paperTexture, uv).rgb / u_paperMean;
     vec3 coating = max(v_color.rgb, vec3(${(PAPER_PIGMENT_FLOOR/255).toFixed(9)}) * v_color.a);
@@ -77,7 +77,7 @@ export function installPaperBackgroundMaterial(addon:unknown,enabled:()=>boolean
     finally{if(image)gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,flip);gl.bindTexture(gl.TEXTURE_2D,previous);gl.activeTexture(active)}
   }
   const white=upload()
-  let geometryKey='',geometry=[0,0,1,680],dpr=1
+  let geometryKey='',geometry=[0,0,1,680],dprX=1,dprY=1
   for(const method of ['renderBackgrounds','renderCursor']){
     const original=rr[method]
     rr[method]=function(...args:unknown[]){
@@ -97,8 +97,9 @@ export function installPaperBackgroundMaterial(addon:unknown,enabled:()=>boolean
       const key=`${canvas.width}:${canvas.height}:${font}:${kind}`
       if(on && key!==geometryKey){
         const c=canvas.getBoundingClientRect(),h=host?.getBoundingClientRect(),zoom=c.width/(canvas.clientWidth||1)
-        dpr=canvas.width/(canvas.clientWidth||canvas.width)
-        geometry=[h&&zoom?(c.left-h.left)/zoom:0,h&&zoom?(c.top-h.top)/zoom:0,canvas.height/dpr,680*font/15]
+        dprX=gl.drawingBufferWidth/(canvas.clientWidth||canvas.width)
+        dprY=gl.drawingBufferHeight/(canvas.clientHeight||canvas.height)
+        geometry=[h&&zoom?(c.left-h.left)/zoom:0,h&&zoom?(c.top-h.top)/zoom:0,canvas.clientHeight,680*font/15]
         if(c.width>0)geometryKey=key
       }
       const texture=on?textures.get(kind):null
@@ -108,7 +109,7 @@ export function installPaperBackgroundMaterial(addon:unknown,enabled:()=>boolean
       gl.uniform1i(u.u_paperTexture,unit)
       gl.uniform1f(u.u_paper,texture?1:0)
       gl.uniform3fv(u.u_paperMean,PAPER_MATERIALS[kind].mean.map(v=>v/255))
-      gl.uniform4fv(u.u_paperGeometry,geometry);gl.uniform1f(u.u_paperDpr,dpr)
+      gl.uniform4fv(u.u_paperGeometry,geometry);gl.uniform2f(u.u_paperDpr,dprX,dprY)
       try{return original.apply(this,args)}
       finally{gl.uniform1f(u.u_paper,0);gl.bindTexture(gl.TEXTURE_2D,previous);gl.activeTexture(active)}
     }
