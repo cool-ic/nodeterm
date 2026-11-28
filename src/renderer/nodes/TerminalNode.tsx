@@ -17,7 +17,7 @@ import { commitLaunch } from '../terminal/launch-attempt'
 import { isLaunchShell } from '@shared/agents/pane'
 import { createLaunchWriter, deliverInitialLaunch, launchCommand, registerLaunchWriter } from '../terminal/launch-command'
 import { trustsFreshShell } from '@shared/launch-trust'
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { NODE_MIN_SIZES } from '../lib/nodeSizing'
 import {
   Handle,
@@ -52,6 +52,7 @@ import {
   pastedFiles,
   type DropDialect
 } from '../terminal/file-drop'
+import { startUploadNote, uploadingLabel, useUploadNotes } from '../state/uploadNotes'
 import type { TerminalTransport } from '../terminal/transport'
 import { guardMiddleClickPaste } from '../terminal/middle-click'
 import { attachCopyOnSelect } from '../terminal/copy-on-select'
@@ -256,6 +257,8 @@ import { transcriptSessionFor } from '../lib/transcriptSession'
 import { Tooltip } from '../components/Tooltip'
 import { useTerminalSearch } from '../terminal/useTerminalSearch'
 import { useCopyFeedback } from '../terminal/useCopyFeedback'
+import { useTerminalQuote } from '../terminal/useTerminalQuote'
+import { QuotePill } from '../terminal/QuotePill'
 import { pasteWithImageReceipt } from '../terminal/image-paste-confirm'
 import { usePasteReceipt } from '../terminal/usePasteReceipt'
 import { createBoardPauseSlot } from '../terminal/board-render-pause'
@@ -1256,6 +1259,11 @@ export function wakeHibernatedNode(nodeId: string): void {
  */
 const copySubs = new Map<string, (text: string) => void>()
 
+/** The "Add to chat" offer's sink (`useTerminalQuote`), published for the same reason as `copySubs`:
+ *  it is fed by the OSC 52 handler and the copy-on-select release, both registered once per xterm
+ *  instance and carried across a park. */
+const quoteSubs = new Map<string, (text: string) => void>()
+
 /** The right-click link menu's sink, published for the same reason as `copySubs`: the listener
  *  (`installLinkContextMenu`) is installed once per xterm instance and survives a park. */
 const linkMenuSubs = new Map<string, (target: LinkMenuTarget, x: number, y: number) => void>()
@@ -1601,11 +1609,18 @@ export function TerminalNode({
   const [dropping, setDropping] = useState(false)
   // Overlay while dropped files upload to an SSH host (scp is seconds-long with zero feedback);
   // doubles as a brief "Upload failed" flash when nothing made it.
-  const [uploadNote, setUploadNote] = useState<{ text: string; failed?: boolean } | null>(null)
+  // In a store, not component state: a project switch unmounts this node while the scp keeps
+  // running, and the overlay has to still be there on the way back (see state/uploadNotes.ts).
+  const uploadNote = useUploadNotes((s) => s.byKey[termKey])
   const pasteReceipt = usePasteReceipt()
-  const uploadNoteTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useEffect(() => () => {
-    if (uploadNoteTimer.current) clearTimeout(uploadNoteTimer.current)
+  // Is THIS instance still on screen? An upload started here can finish after a project switch
+  // unmounted it; `insertFiles` then delivers the path without touching focus.
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
   }, [])
   // Is a glyph grid attached RIGHT NOW? Drives the `term-node--glyphgrid` class on the node ROOT,
   // which is what turns the node into a transparent window onto the shared canvas (see styles.css).
@@ -1955,6 +1970,29 @@ export function TerminalNode({
   // Which status-driven readers this node may run (see relay-status-gates.ts): all of them on the
   // local session, none on a relay / team tab, whose status is its host's.
   const gates = relayStatusGates(session.source)
+  // "Add to chat" at the copy moment (terminal/useTerminalQuote.ts): the text just copied out of an
+  // AGENT's terminal, offered for a moment as a quote for this node. Fed through `quoteSubs` by the
+  // OSC 52 handler and the copy-on-select release in the lifecycle effect (both outlive a park). An
+  // agent node is the created agent or one a hook identified (a hand-launched CLI), the derivation
+  // the funnel's `node()` makes too. NOT gated on `reportsOwnCopy`: Claude prints its own copy line
+  // instead of the receipt, but takes a quote like any agent. Never for a hosted read-only seat.
+  // The ⌘M face covers the terminal, and the pill would sit on top of it: an offer made for the
+  // terminal is over once the terminal is out of sight.
+  const quoteEnabled = !!(agentId ?? status?.agentId) && !hostedReadOnly
+  const quote = useTerminalQuote({
+    api,
+    nodeId: id,
+    agentId,
+    enabled: quoteEnabled,
+    covered: !!mdMode,
+    readStatus: () => agentStatusStore.getState().byId[id]
+  })
+  useEffect(() => {
+    quoteSubs.set(termKey, quote.notify)
+    return () => {
+      if (quoteSubs.get(termKey) === quote.notify) quoteSubs.delete(termKey)
+    }
+  }, [termKey, quote.notify])
   /**
    * Which Claude account this node is ACTUALLY on. `data.accountId` is what nodeterm launched
    * it as and is immutable; `status.account` is what the session's hooks reported — the only
@@ -3311,8 +3349,13 @@ export function TerminalNode({
         if (text !== null) {
           handleOsc52Write(text, session.source, {
             write: (t) => window.nodeTerminal.clipboard.writeText(t),
-            // Through the registry, never a captured setState: this handler outlives a park.
-            notifyCopied: (t) => copySubs.get(termKey)?.(t),
+            // Through the registries, never a captured setState: this handler outlives a park. The
+            // copy receipt and the "Add to chat" offer both hear it — tmux has already cleared its
+            // highlight, so this is the only moment the copied text exists here.
+            notifyCopied: (t) => {
+              copySubs.get(termKey)?.(t)
+              quoteSubs.get(termKey)?.(t)
+            },
             shouldNotify: osc52Notice,
             toast: dispatchOsc52Toast
           })
@@ -3592,6 +3635,16 @@ export function TerminalNode({
         attachCopyOnSelect(term, {
           enabled: () => useSettings.getState().settings.copyOnSelect,
           write: (text) => window.nodeTerminal.clipboard.writeText(text, { quiet: true })
+        })
+      )
+      // The same gesture offers "Add to chat" for a selection xterm owns (Option/Shift drag, or a
+      // pane with no tmux): the copy-on-select helper is the one place that knows a FINISHED mouse
+      // selection from a search hit or a clear (`onSelectionChange` fires for all three). Always on
+      // here; whether this node offers a quote at all is the sink's decision, read at release time.
+      cleanups.push(
+        attachCopyOnSelect(term, {
+          enabled: () => true,
+          write: (text) => quoteSubs.get(termKey)?.(text)
         })
       )
     }
@@ -5946,48 +5999,53 @@ export function TerminalNode({
     const agentPane = agentProcessInPane(paneAgent, st)
     const dialect = dropDialectFor(agentPane)
 
+    // A drag from another OS app leaves OUR window unfocused (esp. macOS), and an unfocused window
+    // holds every infinite animation still (the idle gate in styles.css) — so the upload spinner
+    // sat frozen for the whole transfer, which read as "nothing is happening". Raise the window at
+    // the drop, not after the upload: the user just dropped onto it, and a minutes-long scp that
+    // yanks focus back when it finishes is worse than one that takes it when asked.
+    if (opts.raiseWindow) window.nodeTerminal.focusWindow()
+
     let paths: string[]
     if (data.sshRemoteTmux) {
       // Remote terminal: uploading over the ControlMaster takes seconds and pastes nothing until
       // it's done, so show an overlay while it runs — without it a drop looks like it silently did
       // nothing. (The upload + REMOTE-path resolution itself lives in the shared droppedPaths.)
       const projectId = dropProjectId()
-      if (uploadNoteTimer.current) clearTimeout(uploadNoteTimer.current)
-      setUploadNote({
-        text: `Uploading ${files.length === 1 ? files[0].name : `${files.length} files`}…`,
-      })
-      try {
-        paths = await droppedPaths(files, { sshRemoteTmux: true, projectId })
-      } finally {
-        setUploadNote(null)
-      }
-      if (!paths.length) {
-        setUploadNote({ text: 'Upload failed', failed: true })
-        uploadNoteTimer.current = setTimeout(() => setUploadNote(null), 2500)
-      }
+      const note = startUploadNote(termKey, uploadingLabel(files))
+      paths = await droppedPaths(files, { sshRemoteTmux: true, projectId }).catch(() => [])
+      if (paths.length) note.done()
+      else note.fail('Upload failed')
     } else if (needsWrite) {
-      if (uploadNoteTimer.current) clearTimeout(uploadNoteTimer.current)
-      setUploadNote({ text: 'Saving pasted file…' })
-      try {
-        paths = await droppedPaths(files, { sshRemoteTmux: false, projectId: '', dialect })
-      } finally {
-        setUploadNote(null)
-      }
-      if (!paths.length) {
-        setUploadNote({ text: 'Could not save the pasted file', failed: true })
-        uploadNoteTimer.current = setTimeout(() => setUploadNote(null), 2500)
-      }
+      const note = startUploadNote(termKey, 'Saving pasted file…')
+      paths = await droppedPaths(files, { sshRemoteTmux: false, projectId: '', dialect }).catch(
+        () => []
+      )
+      if (paths.length) note.done()
+      else note.fail('Could not save the pasted file')
     } else {
       paths = await droppedPaths(files, { sshRemoteTmux: false, projectId: '', dialect })
     }
     if (!paths.length) return
+    if (!mountedRef.current) {
+      const text = paths.join(' ') + ' '
+      // The user switched projects while the upload ran. Deliver the path anyway — it is what they
+      // dropped the file for — but leave focus, the hover guard and presence alone: none of them
+      // belong to a node that is not on screen. A parked terminal still holds its PTY, so the
+      // ordinary paste works; once the park has expired the xterm is disposed and the path goes
+      // through tmux instead.
+      if (parkedTerminals.get(termKey)?.term === term) {
+        // No receipt: its pill belongs to an instance that is gone.
+        pasteWithImageReceipt(term, text, paths, undefined, () => {})
+      } else {
+        void api.pty.sendText(id, text, { enter: false }).catch(() => {})
+      }
+      return
+    }
     // Enter the terminal and paste the path(s) like a real drop (trailing space to continue).
     if (dwellRef.current) clearTimeout(dwellRef.current)
     setArmed(false)
-    // A drag-drop from another OS app doesn't bring our window forward (esp. macOS), so raise it
-    // FIRST — otherwise the drag-source keeps keyboard focus and the user types into the wrong app.
-    // A paste came from THIS window, which already has it.
-    if (opts.raiseWindow) window.nodeTerminal.focusWindow()
+    // (The window was already raised at the drop, above — a paste came from THIS window.)
     term.focus()
     useTerminalFocus.getState().remember(id)
     // A pasted image is only reported as attached once the agent's own pane shows it (claude's
@@ -6752,6 +6810,16 @@ export function TerminalNode({
           <div className={`term-copy-pill term-copy-pill--${copy.feedback.kind}`}>
             {copy.feedback.label}
           </div>
+        )}
+        {/* "Add to chat" for what was just copied — same corner, one notch up wherever the receipt
+            can show (it is off for Claude, which prints its own copy line). */}
+        {quote.offer !== null && !mdMode && (
+          <QuotePill
+            text={quote.offer}
+            onAdd={quote.add}
+            onDismiss={quote.clear}
+            raised={!reportsOwnCopy(agentId)}
+          />
         )}
         {pasteReceipt.receipt && (
           <div className={`term-paste-pill${pasteReceipt.receipt.ok ? '' : ' term-paste-pill--warn'}`}>
