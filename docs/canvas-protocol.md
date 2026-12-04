@@ -1,6 +1,6 @@
 # Agent 团队协作与通信协议（nodeterm）
 
-版本：2.1 · 2026-11-03。权威正文是本文件；`scripts/install-canvas-protocol.sh` 将它同步至 `~/.nodeterm/canvas-protocol.md`。项目决定组织关系与授权；本文规定派遣、通信、恢复与验收方法。CLI 动词参数以当前 canvas skill/help 为准，不从历史示例猜测兼容性。
+版本 2.2 · 2026-12-04。权威正文是本文件。`scripts/install-canvas-protocol.sh` 将它同步至 `~/.nodeterm/canvas-protocol.md`。项目决定组织关系与授权，本文规定派遣、通信、恢复与验收方法。CLI 动词参数以当前 canvas skill/help 为准。
 
 产品目标及当前兼容缺口见 [通用 Agent IM 需求](agent-im-requirements.md)。该需求尚未全部实现；下文的本机接入说明不是通用兼容承诺。
 
@@ -45,7 +45,9 @@ LLM 只处理当前回合可见的上下文。把每封消息直接提交到输�
 
 ## 3. IM：正文与唤醒分离
 
-当前产品实现：桌面主进程内置IM服务，数据在userData的`agent-im.sqlite`，复用 [`scripts/agent-mail/`](../scripts/agent-mail/) 信箱核心。已验证的原生会话自动登记成员；不要求项目包装器或CLI专用session环境变量。
+macOS 安装独立 Agent IM 后，后台服务管理 `~/Library/Application Support/Agent IM/mail.sqlite`。关闭画布或消息管理窗口，其他客户端仍可收发。Nodeterm 核实画布节点的原生会话，将未读查询、批读、确认和发送经本机 Unix socket 交给服务。同一原生会话重启画布后，已签发的批读回执仍有效。画布订阅已落盘的新信事件，沿用草稿、审批和进程归属保护。服务失联时，收发返回错误，重试发送可复用原幂等键。
+
+尚未安装独立服务的系统与隔离的测试配置继续使用各自 userData 中的 `agent-im.sqlite`。安装迁移的是默认 macOS 产品信箱。早期项目专用信箱独立保留。
 
 启动/恢复后的原生hook给出当前安装位置的统一命令：`sh "<userData>/canvas-control/im.sh"`，下文以`im`代称。启动器使用应用自带运行时，无需另外安装Node。`im --help`查看用法，`im roster`查询本项目节点，`im status`核对身份、phase、paused和lastWake。`send.to`填写目标node ID；收信结果中的内部`node:`前缀需去除后作为目标。
 
@@ -107,7 +109,7 @@ App/CLI 重启后，先核对原 node/session/cwd、实际进程、权限和启�
 
 ## 6. 兼容与验收范围（2026-11-03）
 
-产品路径与旧本机团队路径区分：`runtime.mjs`与主进程是通用产品IM；`team.mjs`/`wake.mjs`及`agent-mail.json`保留为旧本机Codex信箱兼容入口。旧数据库不会自动搬迁。一个事项选择一个信箱，不能用两条通道重复投递。
+下表记录当时嵌入式实现的验收结果。`runtime.mjs` 在画布适配器中继续负责核实后的身份、生命周期和终端投递水位。`team.mjs`、`wake.mjs` 及 `agent-mail.json` 保留为旧本机 Codex 信箱的兼容入口。一个事项使用一个信箱。
 
 | 范围 | 已验事实 |
 |---|---|

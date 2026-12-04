@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, chmodSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const LIMIT = { body: 4000, batch: 20, chars: 12000, messages: 1000 }
 const name = (x) => {
@@ -27,9 +27,11 @@ export function ensureWakeState(db) {
 }
 
 export class Mailbox {
-  constructor(path) {
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
-    this.db = new DatabaseSync(path)
+  constructor(path, { existingOnly = false } = {}) {
+    if (!existingOnly) mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+    const url = pathToFileURL(path)
+    url.searchParams.set('mode', 'rw')
+    this.db = new DatabaseSync(existingOnly ? url.href : path)
     chmodSync(path, 0o600)
     this.db.exec(`PRAGMA busy_timeout=3000; PRAGMA foreign_keys=ON;
       CREATE TABLE IF NOT EXISTS members (
@@ -61,16 +63,17 @@ export class Mailbox {
   }
   // Operator action. Never called implicitly by read/send/hook. Rebinding fences old sessions.
   bind(agent, session) {
+    return this.tx(() => this.bindInTransaction(agent, session))
+  }
+  bindInTransaction(agent, session) {
     name(agent); required(session, 200)
-    return this.tx(() => {
-      const old = this.db.prepare('SELECT * FROM members WHERE name=?').get(agent)
-      const epoch = old ? old.epoch + 1 : 1
-      this.db.prepare(`INSERT INTO members(name,session,epoch) VALUES(?,?,?)
-        ON CONFLICT(name) DO UPDATE SET session=excluded.session,epoch=excluded.epoch,notified=0,wake_through=0`)
-        .run(agent, session, epoch)
-      this.db.prepare('DELETE FROM reads WHERE member=?').run(agent)
-      return { agent, epoch }
-    })
+    const old = this.db.prepare('SELECT * FROM members WHERE name=?').get(agent)
+    const epoch = old ? old.epoch + 1 : 1
+    this.db.prepare(`INSERT INTO members(name,session,epoch) VALUES(?,?,?)
+      ON CONFLICT(name) DO UPDATE SET session=excluded.session,epoch=excluded.epoch,notified=0,wake_through=0`)
+      .run(agent, session, epoch)
+    this.db.prepare('DELETE FROM reads WHERE member=?').run(agent)
+    return { agent, epoch }
   }
   send(agent, session, input) {
     return this.tx(() => {

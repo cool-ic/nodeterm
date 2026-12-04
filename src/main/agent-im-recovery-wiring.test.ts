@@ -13,7 +13,10 @@ it('uses indexed ownership in both native registration and recovery', () => {
 })
 it('retains safe wake checks and disposes the bounded scheduler on quit', () => {
   expect(main).toContain('new ImWakeScheduler(')
-  expect(main).toContain('imScheduler.dispose();imWakeOutputRetry.dispose();imRuntime.close()')
+  expect(main).toContain('stopImWatch?.()')
+  expect(main).toContain('imScheduler.dispose()')
+  expect(main).toContain('imWakeOutputRetry.dispose()')
+  expect(main).toContain('imRuntime?.close()')
   expect(main).toContain('mirrorEntry(identity.node)?.sessionId===identity.session) && ready()')
   expect(main).toContain('imSweeping){imAgain=true;return}')
 })

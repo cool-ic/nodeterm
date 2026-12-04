@@ -3,9 +3,9 @@
 import { Mailbox } from './mail.mjs'
 
 export class ImRuntime {
-  constructor(path) {
+  constructor(path, options) {
     this.introduced = new Set()
-    this.box = new Mailbox(path)
+    this.box = new Mailbox(path, options)
     this.db = this.box.db
     this.db.exec(`CREATE TABLE IF NOT EXISTS im_bindings (
       project TEXT NOT NULL, node TEXT NOT NULL, member TEXT NOT NULL UNIQUE,
@@ -26,18 +26,25 @@ export class ImRuntime {
     for (const value of [project,node,session,cli,generation])
       if (typeof value !== 'string' || !value || value.length > 200) throw Error('Invalid verified binding')
     const member = 'node:' + node
-    const prior = this.db.prepare('SELECT * FROM im_bindings WHERE project=? AND node=?').get(project,node)
-    if (!prior && this.db.prepare('SELECT 1 FROM im_bindings WHERE member=?').get(member)) throw Error('Node belongs to another project')
-    if (prior && prior.session !== session) throw Error('New session requires explicit takeover')
-    if (prior?.generation === generation) return member
-    const oldWake=prior?this.box.member(member,session).wake_through:0
-    this.box.bind(member,session)
-    if(oldWake)this.db.prepare('UPDATE members SET wake_through=? WHERE name=?').run(oldWake,member)
-    this.db.prepare(`INSERT INTO im_bindings(project,node,member,session,cli,generation)
-      VALUES(?,?,?,?,?,?) ON CONFLICT(project,node) DO UPDATE SET
-      cli=excluded.cli,generation=excluded.generation,sequence=-1,phase='unknown',observed=0`)
-      .run(project,node,member,session,cli,generation)
-    return member
+    const current = this.db.prepare('SELECT session,generation FROM im_bindings WHERE project=? AND node=?').get(project,node)
+    if (current?.session === session && current.generation === generation) return member
+    return this.box.tx(() => {
+      const prior = this.db.prepare('SELECT * FROM im_bindings WHERE project=? AND node=?').get(project,node)
+      if (!prior && this.db.prepare('SELECT 1 FROM im_bindings WHERE member=?').get(member)) throw Error('Node belongs to another project')
+      if (prior && prior.session !== session) throw Error('New session requires explicit takeover')
+      if (prior?.generation === generation) return member
+      if (prior) {
+        // A new frontend process fences stale lifecycle observations, not outstanding read receipts.
+        this.box.member(member, session)
+        this.db.prepare(`UPDATE im_bindings SET cli=?,generation=?,sequence=-1,phase='unknown',observed=0
+          WHERE project=? AND node=? AND session=?`).run(cli,generation,project,node,session)
+      } else {
+        this.box.bindInTransaction(member,session)
+        this.db.prepare('INSERT INTO im_bindings(project,node,member,session,cli,generation) VALUES(?,?,?,?,?,?)')
+          .run(project,node,member,session,cli,generation)
+      }
+      return member
+    })
   }
   rememberOwner(identity,proof) {
     const row=this.identity(identity)
@@ -98,15 +105,22 @@ export class ImRuntime {
   }
   async wake(identity, transport, command) {
     const row=this.identity(identity)
-    const record=(value)=>{if(row.wake_result!==value)this.db.prepare('UPDATE im_bindings SET wake_result=? WHERE member=?').run(value,row.member);return value}
+    const record=(value)=>{
+      if(row.wake_result!==value)this.db.prepare('UPDATE im_bindings SET wake_result=? WHERE member=? AND generation=?')
+        .run(value,row.member,row.generation)
+      return value
+    }
     const eligible=this.eligibility(identity,{maxAge:Infinity})
     if(eligible!=='ready'){record(eligible);return 'held'}
     const status=this.box.status(row.member,row.session)
     const binding=this.box.member(row.member,row.session)
     if(!status.unread || status.newest<=binding.wake_through) return record('empty')
     const ready=()=>{try{return this.identity(identity).phase==='idle' && this.eligibility(identity,{maxAge:Infinity})==='ready'}catch{return false}}
-    const claim=()=>!!this.db.prepare('UPDATE members SET wake_through=? WHERE name=? AND epoch=? AND wake_through<?')
-      .run(status.newest,row.member,binding.epoch,status.newest).changes
+    // A separate client may acknowledge or reattach during the PTY observation window.
+    const claim=()=>!!this.db.prepare(`UPDATE members SET wake_through=? WHERE name=? AND epoch=? AND wake_through<?
+      AND EXISTS(SELECT 1 FROM im_bindings WHERE member=? AND generation=? AND phase='idle' AND paused=0)
+      AND EXISTS(SELECT 1 FROM messages WHERE recipient=? AND id<=? AND read_at IS NULL AND replaced_by IS NULL)`)
+      .run(status.newest,row.member,binding.epoch,status.newest,row.member,row.generation,row.member,status.newest).changes
     const result=await transport(`[NODETERM_IM_WAKE] ${status.unread} unread. Use ${command} list/read. This is a mailbox reminder, not a new user task. Bodies remain in IM.`,ready,claim)
     record(result==='held'?'held:transport-unavailable':result)
     return result

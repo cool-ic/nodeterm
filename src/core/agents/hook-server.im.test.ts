@@ -8,7 +8,7 @@ import {fakePlatform} from '../platform-fake'
 it('IM route requires a verified node and returns structured refusals',async()=>{
  const dir=testTmpDir('nt-im-');resetPlatformForTests();initPlatform(fakePlatform({userDataDir:dir}))
  const server=new HookServer();const secret=Buffer.alloc(32,7);server.setNodeAuthSecret(secret)
- const handler=vi.fn((node:string,op:string)=>{if(op==='bad')throw Error('Unsupported operation');return{node,unread:2}});server.setImHandler(handler)
+ const handler=vi.fn(async (node:string,op:string)=>{if(op==='bad')throw Error('Unsupported operation');return{node,unread:2}});server.setImHandler(handler)
  try{
   await server.start()
   const call=(token:string,operation='status')=>fetch(`http://127.0.0.1:${server.getPort()}/im`,{method:'POST',headers:{'X-Nodeterm-Hook-Token':server.getToken(),'X-Nodeterm-Node-Token':token,'content-type':'application/json'},body:JSON.stringify({nodeId:'test-node',operation})})

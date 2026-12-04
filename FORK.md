@@ -149,7 +149,7 @@ App 重启后节点被接回来时，画布拿这行记录核对一遍：对得�
 
 ## 通用 Agent IM
 
-桌面应用内置持久信箱和统一命令；Codex/Qoder复用同一身份、接口、通知调度与输入保护。原生会话经核验后自动登记，工作中通过hook给短提醒，空闲时合并唤醒，正文按需批读并显式ack。启动器使用应用自带运行时，不依赖个人项目脚本。使用、兼容边界与验收见[团队协作协议](docs/canvas-protocol.md)，目标语义见[特性规格](docs/agent-im-requirements.md)。
+macOS 默认配置接入独立 Agent IM 后，由本机后台服务统一收发，关闭 nodeterm 仍可使用信箱。画布核验原生绑定并订阅新信事件，继续保护 Codex/Qoder 的草稿和审批界面。工作中通过 hook 给短提醒，空闲时合并唤醒，正文按需批读并显式 ack。尚未迁移的配置保留内置信箱。使用、兼容边界与验收见[团队协作协议](docs/canvas-protocol.md)，目标语义见[特性规格](docs/agent-im-requirements.md)。
 
 当前真实验收为macOS桌面Codex/Qoder（含纯Qoder往返）；其他CLI、远程与Server Edition未验自动通知。旧`agent-mail.json`和`team.mjs`作为兼容路径保留，旧消息不自动迁移。绑定不构成同OS账户安全沙箱；不承诺模型执行恰好一次。
 

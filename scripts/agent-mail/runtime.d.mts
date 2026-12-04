@@ -1,6 +1,6 @@
 export interface ImIdentity { project: string; node: string; session: string; cli: string; generation: string }
 export class ImRuntime {
- constructor(path: string)
+ constructor(path: string, options?: { existingOnly?: boolean })
  notice(identity:ImIdentity,payload:Record<string,unknown>,command:string): unknown
  wake(identity:ImIdentity,transport:(text:string,ready:()=>boolean,claim:()=>boolean)=>Promise<string>,command:string):Promise<string>
  rememberOwner(identity:ImIdentity,proof:unknown):void

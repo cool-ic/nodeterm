@@ -4,7 +4,8 @@ import { ImWakeOutputRetry } from '../core/agent-im-wake-retry'
 import { ImOwnerProofs } from '../core/agent-im-owner'
 import { ImWakeScheduler } from '../core/agent-im-scheduler'
 import { IM_CLIENT_SOURCE } from '../core/agent-im-client'
-import { ImRuntime, type ImIdentity } from '../../scripts/agent-mail/runtime.mjs'
+import type { ImRuntime, ImIdentity } from '../../scripts/agent-mail/runtime.mjs'
+import { standaloneImDirectory, imRuntimeFor, standaloneImDispatch, watchImChanges } from '../core/agent-im-standalone'
 import { startMailWake } from '../../scripts/agent-mail/wake.mjs'
 import { installOpenLinks } from './open-link-wiring'
 import { nodetermUrlFromArgv } from '../shared/open-link'
@@ -3649,7 +3650,10 @@ app.whenReady().then(async () => {
   writeFileSync(imClientPath, IM_CLIENT_SOURCE)
   const imLauncherPath=join(corePlatform.userDataDir,'canvas-control','im.sh')
   writeFileSync(imLauncherPath,`#!/bin/sh\nexec env ELECTRON_RUN_AS_NODE=1 ${posixQuote(process.execPath)} ${posixQuote(imClientPath)} "$@"\n`,{mode:0o700})
-  const imRuntime = new ImRuntime(join(corePlatform.userDataDir, 'agent-im.sqlite'))
+  const imDirectory = standaloneImDirectory(process.platform, app.getPath('appData'), corePlatform.userDataDir)
+  // A missing managed database disables only IM. Never create a competing empty inbox.
+  let imRuntime: ImRuntime | undefined
+  const mailbox = (): ImRuntime => imRuntime ??= imRuntimeFor(imDirectory, corePlatform.userDataDir)
   const imGeneration = `${process.pid}:${Date.now()}`
   const imIdentities = new Map<string, ImIdentity>()
   let imSequence = 0
@@ -3659,14 +3663,14 @@ app.whenReady().then(async () => {
     const pid=agentPidIn(owner,identity.cli)
     return pid ? {pid,pane:owner.paneId,tty:owner.tty,boot:Date.now()-uptime()*1000} : null
   }
-  const imOwnerProofs=new ImOwnerProofs(imProof,(identity,proof)=>imRuntime.rememberOwner(identity,proof))
+  const imOwnerProofs=new ImOwnerProofs(imProof,(identity,proof)=>mailbox().rememberOwner(identity,proof))
   const recoverIm=async():Promise<void>=>{
-    for(const row of imRuntime.recoveryCandidates()) {
+    for(const row of mailbox().recoveryCandidates()) {
       if(imIdentities.has(row.node))continue
       if(!workspaceStore.projectIdsForNode(row.node).includes(row.project))continue
       const identity={...row,generation:imGeneration}
       const proof=await imProof(identity)
-      if(proof && imRuntime.recover(identity,proof)) {imIdentities.set(row.node,identity);imOwnerProofs.recovered(identity)}
+      if(proof && mailbox().recover(identity,proof)) {imIdentities.set(row.node,identity);imOwnerProofs.recovered(identity)}
     }
   }
 
@@ -3680,7 +3684,7 @@ app.whenReady().then(async () => {
     try {await recoverIm(); for(const identity of imIdentities.values()) {
       if(identity.cli!=='codex' && identity.cli!=='qoder') continue
       imWakeOutputRetry.begin(identity.node)
-      const result=await imRuntime.wake(identity,(text,ready,claim)=>ptyManager.wakeMailbox(identity.node,text,
+      const result=await mailbox().wake(identity,(text,ready,claim)=>ptyManager.wakeMailbox(identity.node,text,
         ()=>!quitting && (!mirrorEntry(identity.node)?.sessionId || mirrorEntry(identity.node)?.sessionId===identity.session) && ready(),claim,identity.cli as 'codex'|'qoder'),imCommand)
       imWakeOutputRetry.finish(identity.node,result)
     }} finally {imSweeping=false;if(imAgain){imAgain=false;scheduleIm()}}
@@ -3688,19 +3692,27 @@ app.whenReady().then(async () => {
   const imScheduler=new ImWakeScheduler(()=>{void sweepIm().catch(e=>console.warn('[agent-im]',String(e)))})
   const scheduleIm=():void=>imScheduler.request()
   const imWakeOutputRetry=new ImWakeOutputRetry((node,changed)=>ptyManager.onOutput(node,changed),scheduleIm)
+  const stopImWatch = imDirectory ? watchImChanges(imDirectory, scheduleIm) : undefined
   ptyManager.onMailboxInput(()=>scheduleIm())
   hookServer.setImNoticeHandler((node,payload)=>{
     const identity=imIdentities.get(node)
-    return identity ? imRuntime.notice(identity,payload,imCommand) : null
+    return identity ? mailbox().notice(identity,payload,imCommand) : null
   })
-  hookServer.setImHandler((node, operation, args, input) => {
+  hookServer.setImHandler(async (node, operation, args, input) => {
     const identity = imIdentities.get(node)
     if (!identity || (mirrorEntry(node)?.sessionId && mirrorEntry(node)?.sessionId !== identity.session)) throw Error('IM identity not ready; native session verification required')
-    const result=imRuntime.dispatch(identity, operation, args, input)
+    const result = imDirectory
+      ? await standaloneImDispatch(imDirectory, identity, operation, args, input)
+      : mailbox().dispatch(identity, operation, args, input)
     scheduleIm()
     return result
   })
-  app.once('will-quit', () => {imScheduler.dispose();imWakeOutputRetry.dispose();imRuntime.close()})
+  app.once('will-quit', () => {
+    stopImWatch?.()
+    imScheduler.dispose()
+    imWakeOutputRetry.dispose()
+    imRuntime?.close()
+  })
   scheduleIm()
   const emitAgentStatus = (e: NormalizedAgentEvent): void => {
     // Claude subagent events first become one card per child (claudeSubagents); every other event
@@ -3716,12 +3728,12 @@ app.whenReady().then(async () => {
           const identity = { project: projectId, node: enriched.nodeId, session: enriched.sessionId,
             cli: enriched.agentId, generation: imGeneration }
           try {
-            imRuntime.attach(identity)
+            mailbox().attach(identity)
             imIdentities.set(identity.node, identity)
             if(enriched.kind==='session' && enriched.sessionPhase==='end') imOwnerProofs.forget(identity.node)
             else void imOwnerProofs.refresh(identity,enriched.kind==='session' && enriched.sessionPhase==='start')
             const event = imLifecycleEvent(enriched)
-            if (event) imRuntime.observe(identity, {sequence: ++imSequence, event})
+            if (event) mailbox().observe(identity, {sequence: ++imSequence, event})
             scheduleIm()
           } catch (error) { console.warn('[agent-im]', String(error)) }
         }

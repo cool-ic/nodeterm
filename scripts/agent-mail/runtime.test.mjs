@@ -108,3 +108,36 @@ test('same-session native restart records a new PID for the next app recovery', 
  assert.equal(r.recover(next,proof),false)
  assert.equal(r.recover(next,{...proof,pid:222}),true)
 })
+
+test('a receipt and late unread survive a frontend restart of the same native session', t => {
+  const r = fixture(t)
+  r.attach(a); r.attach(b)
+  r.dispatch(a,'send',[],{to:b.node,thread:'job',key:'one',body:'received before restart'})
+  const {receipt} = r.dispatch(b,'read')
+  const restored = {...b, generation:'replacement'}
+  r.attach(restored)
+  r.dispatch(a,'send',[],{to:b.node,thread:'job',key:'two',body:'arrived later'})
+  assert.throws(() => r.dispatch(b,'ack',[receipt]), /Stale/)
+  assert.equal(r.dispatch(restored,'ack',[receipt]).unread, 1)
+  assert.deepEqual(r.dispatch(restored,'read').messages.map(m => m.body), ['arrived later'])
+})
+
+test('a pending PTY wake cannot consume mail for a new generation or an already acknowledged batch', async t => {
+  const r = fixture(t)
+  r.attach(a); r.attach(b)
+  r.dispatch(a,'send',[],{to:b.node,thread:'job',key:'one',body:'pending'})
+  r.observe(b,{sequence:1,event:'idle'})
+  const restored = {...b,generation:'next'}
+  await r.wake(b, async (_text, _ready, claim) => {
+    r.attach(restored)
+    assert.equal(claim(),false)
+    return 'held'
+  },'im')
+  r.observe(restored,{sequence:1,event:'idle'})
+  await r.wake(restored, async (_text, _ready, claim) => {
+    r.dispatch(restored,'ack',[r.dispatch(restored,'read').receipt])
+    assert.equal(claim(),false)
+    return 'held'
+  },'im')
+  assert.equal(r.box.member('node:b',b.session).wake_through,0)
+})

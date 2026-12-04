@@ -883,7 +883,7 @@ export class HookServer {
           if (gate.verdict !== 'verified') { res.writeHead(403); res.end(); return }
           try {
             if (!this.imHandler) throw Error('IM service unavailable')
-            const result = this.imHandler(body.nodeId, body.operation, body.args ?? [], body.input)
+            const result = await this.imHandler(body.nodeId, body.operation, body.args ?? [], body.input)
             res.writeHead(200, { 'content-type': 'application/json' })
             res.end(JSON.stringify({ok:true,result}))
           } catch (error) {
