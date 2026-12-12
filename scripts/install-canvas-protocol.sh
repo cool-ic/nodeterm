@@ -101,8 +101,24 @@ write_skill() {
 # nothing reads it, so it is on the CLEANUP list, not the install list.
 COPILOT_DIR="${COPILOT_HOME:-$HOME/.copilot}"
 
+# Codex teams opt in via their project AGENTS.md, including independent staff repos.
+# Retire our old global block only when its delimiters are intact.
+retire_codex_pointer() {
+  file="$HOME/.codex/AGENTS.md"
+  [ -f "$file" ] || return 0
+  grep -Fxq "$BEGIN" "$file" || return 0
+  if [ -L "$file" ] || ! awk -v b="$BEGIN" -v e="$END" '
+    $0 == b { begins++; start = NR }
+    $0 == e { ends++; finish = NR }
+    END { exit !(begins == 1 && ends == 1 && start < finish) }
+  ' "$file"; then
+    echo "skipping ambiguous global Codex pointer: $file" >&2
+    return 1
+  fi
+  remove_block "$file"
+}
+
 TARGETS="
-$HOME/.codex/AGENTS.md
 $HOME/.gemini/GEMINI.md
 $COPILOT_DIR/copilot-instructions.md
 "
@@ -134,6 +150,7 @@ sync_text() { # repo copy → the machine-level file every pointer names
 }
 
 do_install() {
+  retire_codex_pointer
   sync_text || exit 1
   write_skill
   printf '%s\n' "$TARGETS" | while IFS= read -r f; do
@@ -148,9 +165,11 @@ do_install() {
 }
 
 do_uninstall() {
+  retire_codex_pointer
   rm -rf "$SKILL_DIR"
   printf '%s\n' "$TARGETS" "$CLEANUP" | while IFS= read -r f; do
-    [ -n "$f" ] && remove_block "$f"
+    [ -n "$f" ] || continue
+    remove_block "$f"
   done
   echo "uninstalled (the machine-level protocol file is left in place: $PROTOCOL)"
 }
